@@ -749,7 +749,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     let apiPort = predictedPort;
     const titlesByApp = { api: 'the API', web: 'the web app', mobile: 'the mobile app' };
     for (const [index, app] of APPS.entries()) {
-      step(3 + index, `Initialize ${titlesByApp[app]} (${stack.apps[app].starter} npm run init)`);
+      step(3 + index, `Set up ${titlesByApp[app]}`);
       const appStarted = Date.now();
       await runAppInit(
         app,
