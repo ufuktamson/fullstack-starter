@@ -4,7 +4,7 @@
     "api": {
       "starter": "nestjs-starter",
       "repository": "https://github.com/ufuktamson/nestjs-starter.git",
-      "commit": "d27c92288f68897b195d19b60b2457cd36679309"
+      "commit": "2c28ff40c8007651ae9523169f5c1883de13785d"
     },
     "web": {
       "starter": "nextjs-starter",

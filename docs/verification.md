@@ -2,6 +2,24 @@
 
 Real results of the full-stack starter's checks. Template only; removed by `npm run init`.
 
+## Dependency security update (2026-12-11)
+
+The NestJS pin moved from `d27c922` to `2c28ff4`. That commit overrides `gaxios` to 7.1.4 for
+`gcp-metadata` only, which removes an unused `rimraf` → `glob` 10 → `minimatch` 9 chain from the
+production dependency graph. It also raises `@nestjs/cli`'s exact `minimatch` 11.0.9 to 11.0.12.
+The other two pins are unchanged.
+
+- Between the two NestJS commits, `starter.modules.json`, `scripts/init-project.mjs` and
+  `.github/ci` are byte-identical. The other changes are `package.json` overrides, the lockfile,
+  `docs/dependencies.md` and a setup-only README line.
+- With `TAMSON_STARTERS_SOURCE` set, `npm run check:modules` still maps all 144 selections
+  (distinct: api 18, web 32, mobile 2). `npm run validate` passed for the template root.
+- A fresh clone at `2c28ff4` installed with `npm ci --ignore-scripts`, resolved `gaxios` 7.1.4,
+  and `npm audit --omit=dev` reported 0 vulnerabilities. In the NestJS checkout, 48 unit tests
+  passed, `nest build` compiled 91 files, and the OpenTelemetry auto-instrumentations and
+  resource detectors loaded. `gcp-metadata` reached a local metadata server through `gaxios`.
+- No full-stack project was generated for this change, and no native or Docker build ran.
+
 ## Final acceptance polish (2026-12-11)
 
 The independent review follow-up passed two stack regressions covering SIGHUP
