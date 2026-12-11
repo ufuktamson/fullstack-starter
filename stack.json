@@ -9,7 +9,7 @@
     "web": {
       "starter": "nextjs-starter",
       "repository": "https://github.com/ufuktamson/nextjs-starter.git",
-      "commit": "3171e21d86af6c70a0812aef0e980cf83740700b"
+      "commit": "6f8c071b34d57018dca52a59a3838b9ca47c2717"
     },
     "mobile": {
       "starter": "react-native-starter",
