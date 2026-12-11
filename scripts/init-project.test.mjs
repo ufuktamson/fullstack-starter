@@ -232,6 +232,16 @@ describe('init', () => {
     assert.equal(marker.profile, 'custom');
     assert.equal(marker.apps.web.commit, commits.web);
     assert.match(result.stdout, /api {4}Step 1\/8: Validate inputs/);
+    // The finished project passes its own root format check, completion marker included.
+    const format = spawnSync(
+      process.execPath,
+      ['node_modules/prettier/bin/prettier.cjs', '--check', '.'],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+      },
+    );
+    assert.equal(format.status, 0, format.stdout + format.stderr);
   });
 
   it('removes apps/ and leaves the root unchanged when an app fails', () => {

@@ -2,3 +2,5 @@
 apps/
 node_modules/
 package-lock.json
+# Written by initialization after formatting.
+.starter-kit.json
