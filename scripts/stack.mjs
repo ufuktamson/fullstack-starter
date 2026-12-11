@@ -316,6 +316,10 @@ export async function dev(root) {
       }),
     ],
   ];
+  return superviseDev(children, { apiUrl, webUrl, grouped });
+}
+
+export async function superviseDev(children, { apiUrl, webUrl, grouped }) {
   let stopping = false;
   let failed = false;
   const readiness = new AbortController();
@@ -338,8 +342,8 @@ export async function dev(root) {
     send('SIGTERM');
     killTimer = globalThis.setTimeout(() => send('SIGKILL'), 5000).unref();
   };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  for (const name of signals) process.on(name, stop);
   const closed = Promise.all(
     children.map(
       ([name, color, child]) =>
@@ -387,8 +391,7 @@ export async function dev(root) {
   }
   await closed;
   clearTimeout(killTimer);
-  process.off('SIGINT', stop);
-  process.off('SIGTERM', stop);
+  for (const name of signals) process.off(name, stop);
   console.log('\nStopped. The Docker services keep running; "npm run services:stop" stops them.');
   return failed ? 1 : 0;
 }

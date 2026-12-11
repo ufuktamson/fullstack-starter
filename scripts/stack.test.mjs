@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { describe, it } from 'node:test';
 
 import {
@@ -9,6 +11,7 @@ import {
   readEnvValue,
   selectWebEnvironment,
   setEnvValue,
+  superviseDev,
 } from './stack.mjs';
 
 describe('web development environment', () => {
@@ -95,3 +98,38 @@ describe('shared auth contract', () => {
     ]);
   });
 });
+
+it(
+  'stops both dev child processes on SIGHUP and removes the listener',
+  { skip: process.platform === 'win32', timeout: 10_000 },
+  async () => {
+    const initialListeners = process.listenerCount('SIGHUP');
+    const children = ['api', 'web'].map((name) => [
+      name,
+      'cyan',
+      spawn(process.execPath, ['-e', 'console.log("running"); setInterval(() => {}, 1000)'], {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    ]);
+    try {
+      const started = children.map(([, , child]) => once(child.stdout, 'data'));
+      const done = superviseDev(children, {
+        apiUrl: 'http://127.0.0.1:1',
+        webUrl: 'http://127.0.0.1:1',
+        grouped: true,
+      });
+      await Promise.all(started);
+      process.kill(process.pid, 'SIGHUP');
+      assert.equal(await done, 0);
+      assert.equal(process.listenerCount('SIGHUP'), initialListeners);
+      for (const [, , child] of children) {
+        assert.throws(() => process.kill(child.pid, 0), { code: 'ESRCH' });
+      }
+    } finally {
+      for (const [, , child] of children) {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }
+    }
+  },
+);

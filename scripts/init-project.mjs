@@ -582,11 +582,11 @@ function removeEmptyDirectory(directory) {
   }
 }
 
-function nextSteps(kept, apiPort) {
+export function nextSteps(kept) {
   return [
     'Next steps',
     '  nvm use            # Node.js from .nvmrc (or fnm use / volta)',
-    `  npm run dev        # PostgreSQL in Docker, migrations, API http://127.0.0.1:${apiPort}/docs, web http://localhost:3000`,
+    '  npm run dev        # starts services and prints the selected web and API URLs',
     '  npm run ios        # second terminal: the iOS simulator (Xcode and CocoaPods)',
     '  npm run android    # or the Android emulator (JDK 17 and the Android SDK)',
     ...(kept.includes('auth')
@@ -790,7 +790,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     signal.throwIfAborted();
     applyProject(root, project, head, staging);
     log(`Root checks passed; the API listens on port ${apiPort} locally.`);
-    finishSetup(inputs.displayName, profile, nextSteps(kept, apiPort));
+    finishSetup(inputs.displayName, profile, nextSteps(kept));
     return 0;
   } catch (error) {
     if (signal.aborted) {

@@ -20,7 +20,7 @@ import { after, before, describe, it } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { parseArgs, promptInputs } from './init-project.mjs';
+import { nextSteps, parseArgs, promptInputs } from './init-project.mjs';
 
 const template = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (cwd, ...args) => {
@@ -373,6 +373,10 @@ describe('init', () => {
 });
 
 describe('helpers', () => {
+  it('lets dev report the selected web port', () => {
+    assert.match(nextSteps([]), /prints the selected web and API URLs/);
+    assert.doesNotMatch(nextSteps([]), /localhost:3000/);
+  });
   it('leaves production addresses and mobile identifiers out of the default questions', async () => {
     const manifest = JSON.parse(readFileSync(path.join(template, 'starter.modules.json'), 'utf8'));
     const inputs = await promptInputs(

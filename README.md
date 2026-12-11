@@ -87,7 +87,7 @@ changed.
 
 | Service                | Address                                                                   |
 | ---------------------- | ------------------------------------------------------------------------- |
-| Web app                | <http://localhost:3000> (the next free port when 3000 is taken)           |
+| Web app                | URL printed by `npm run dev` (port 3000 or the next free port)            |
 | API and its docs       | <http://127.0.0.1:4000/docs> (setup picks the next free port; it says so) |
 | PostgreSQL             | `127.0.0.1:5432` in Docker (or the next free port)                        |
 | iOS simulator → API    | `http://localhost:4000`                                                   |
