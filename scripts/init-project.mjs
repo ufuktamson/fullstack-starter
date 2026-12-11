@@ -232,7 +232,7 @@ export async function promptInputs(prompter, manifest, libs) {
     displayName,
     description,
     copyrightHolder,
-    domain: 'example.com',
+    domain: 'example.test',
     locales,
     modules,
   };
@@ -270,7 +270,7 @@ export async function promptInputs(prompter, manifest, libs) {
     validate: (value) => firstProblem(web.validateSiteUrl(value)),
   });
   inputs.domain = await prompter.text('Organization domain (optional)', {
-    initial: 'example.com',
+    initial: 'example.test',
     hint: 'Used to suggest your mobile ID. Choose a domain you control before shipping.',
     validate: (value) =>
       mobile.toAppId(value, mobile.toSlug(displayName))
@@ -385,7 +385,8 @@ function runAppInit(app, cwd, args, commandOptions) {
     onLine(line) {
       const progress = /^\[init\] (Step \d+\/\d+: .*)$/.exec(line);
       if (verbose() && progress) console.log('  ' + app.padEnd(6) + ' ' + progress[1]);
-      else if (verbose() || /\bwarn(?:ing)?\b/i.test(line)) console.log('  ' + app + ': ' + line);
+      else if (verbose() || (/\bwarn(?:ing)?\b/i.test(line) && !line.startsWith('(Use ')))
+        console.log('  ' + app + ': ' + line);
     },
   });
 }

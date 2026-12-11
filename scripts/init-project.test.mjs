@@ -405,7 +405,7 @@ describe('helpers', () => {
         mobile: {
           deriveInputs: (value) => value,
           toSlug: () => 'acme-demo',
-          toAppId: () => 'com.example.acmedemo',
+          toAppId: () => 'test.example.acmedemo',
           validateInputs: () => ({ problems: [], warnings: [] }),
         },
         manifests: {
@@ -417,7 +417,7 @@ describe('helpers', () => {
       },
     );
     assert.equal(inputs.copyrightHolder, 'Maya Chen');
-    assert.equal(inputs.domain, 'example.com');
+    assert.equal(inputs.domain, 'example.test');
     assert.equal(inputs.siteUrl, undefined);
     assert.deepEqual(inputs.locales, ['en', 'tr']);
   });
