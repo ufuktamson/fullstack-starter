@@ -119,7 +119,8 @@ function readText(file) {
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 }
 
-export async function setup(root) {
+/** `platformChecks: false` skips the mobile app's iOS and Android checks (npm run dev). */
+export async function setup(root, { platformChecks = true } = {}) {
   if (!requireApps(root)) return 1;
   for (const app of APPS) {
     if (existsSync(path.join(appDir(root, app), 'node_modules'))) continue;
@@ -151,6 +152,12 @@ export async function setup(root) {
       }
     }
     // The mobile check reports iOS and Android readiness; only the platform you build needs it.
+    if (app === 'mobile' && !platformChecks && existsSync(envFile)) {
+      console.log(
+        '✔ .env exists; "npm run ios" and "npm run android" check their own prerequisites.',
+      );
+      continue;
+    }
     if (runIn(dir, process.execPath, args) !== 0 && app === 'web') status = 1;
   }
   console.log('');
@@ -176,7 +183,7 @@ function prefixed(name, color, child) {
 }
 
 export async function dev(root) {
-  if ((await setup(root)) !== 0) return 1;
+  if ((await setup(root, { platformChecks: false })) !== 0) return 1;
   const api = appDir(root, 'api');
   if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
     fail(
@@ -301,7 +308,13 @@ export function validate(root) {
   return results.every(([, status]) => status === 0) ? 0 : 1;
 }
 
-const COMMANDS = { setup, dev, stop: stopServices, 'check-contract': checkContract, validate };
+const COMMANDS = {
+  setup: (root) => setup(root),
+  dev,
+  stop: stopServices,
+  'check-contract': checkContract,
+  validate,
+};
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
