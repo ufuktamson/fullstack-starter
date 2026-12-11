@@ -45,6 +45,7 @@ import {
   run,
   starterSource,
 } from './lib/starters.mjs';
+import { readEnvValue } from './stack.mjs';
 
 const MARKER = '.starter-kit.json';
 const TOTAL = 6;
@@ -325,12 +326,6 @@ function writeConfig(directory, app, config) {
   const file = path.join(directory, `${app}.json`);
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   return file;
-}
-
-/** The API port the API's own setup chose (.env PORT), or undefined. */
-export function readEnvValue(text, key) {
-  const match = new RegExp(`^${key}=(.*)$`, 'm').exec(text);
-  return match ? match[1].trim().replace(/^(['"])(.*)\1$/, '$2') : undefined;
 }
 
 // --- Composing the root ------------------------------------------------------------------------

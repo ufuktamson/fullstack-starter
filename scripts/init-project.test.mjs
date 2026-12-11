@@ -18,7 +18,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { parseArgs, readEnvValue } from './init-project.mjs';
+import { parseArgs } from './init-project.mjs';
 
 const template = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (cwd, ...args) => {
@@ -79,7 +79,7 @@ if (execFileSync('git', ['status', '--porcelain']).toString() !== '') process.ex
 if (process.env.FIXTURE_FAIL === app) { console.error('fixture failure in ' + app); process.exit(1); }
 if (args.includes('--dry-run')) process.exit(0);
 writeFileSync('received.json', JSON.stringify(config));
-if (app === 'api') writeFileSync('.env', 'PORT=4005\\n');
+if (app === 'api') writeFileSync('.env', 'PORT=4005   # the API port\\n');
 writeFileSync('.starter-kit.json', '{}');
 `;
 
@@ -269,7 +269,7 @@ describe('init', () => {
 });
 
 describe('helpers', () => {
-  it('parses arguments and env values', () => {
+  it('parses arguments', () => {
     assert.deepEqual(parseArgs(['--config', 'x.json', '--yes', '--dry-run']), {
       config: 'x.json',
       yes: true,
@@ -277,6 +277,5 @@ describe('helpers', () => {
       help: false,
     });
     assert.throws(() => parseArgs(['--force']), /Unknown argument/);
-    assert.equal(readEnvValue('A=1\nPORT=4001\n', 'PORT'), '4001');
   });
 });

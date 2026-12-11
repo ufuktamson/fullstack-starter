@@ -27,6 +27,9 @@ describe('client API addresses', () => {
     const text = '# comment\nAUTH_API_URL=http://127.0.0.1:4000\nSESSION_SECRET=abc\n';
     assert.equal(readEnvValue(text, 'AUTH_API_URL'), 'http://127.0.0.1:4000');
     assert.equal(readEnvValue('PORT="4002"\n', 'PORT'), '4002');
+    // The API's .env.example documents PORT with an inline comment.
+    assert.equal(readEnvValue('PORT=4000      # setup uses 4000\n', 'PORT'), '4000');
+    assert.equal(readEnvValue('A="x # y"  # note\n', 'A'), 'x # y');
     assert.equal(readEnvValue(text, 'PORT'), undefined);
     assert.equal(
       setEnvValue(text, 'AUTH_API_URL', 'http://127.0.0.1:4001'),

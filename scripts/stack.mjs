@@ -36,9 +36,13 @@ const ok = (text) => console.log(`${styleText('green', '✔', { stream: process.
 const fail = (text) =>
   console.error(`${styleText('red', '✖', { stream: process.stderr })} ${text}`);
 
+/** A value from env file text: quotes removed, an unquoted value's inline comment ignored. */
 export function readEnvValue(text, key) {
   const match = new RegExp(`^${key}=(.*)$`, 'm').exec(text);
-  return match ? match[1].trim().replace(/^(['"])(.*)\1$/, '$2') : undefined;
+  if (!match) return undefined;
+  const raw = match[1].trim();
+  const quoted = /^(['"])(.*?)\1(?:\s+#.*)?$/.exec(raw);
+  return quoted ? quoted[2] : raw.replace(/\s+#.*$/, '');
 }
 
 export function setEnvValue(text, key, value) {
