@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Initializes the full stack (engineering-standards ADR-0011 and ADR-0017): fetches the pinned
-// starter commits into apps/, asks once for the shared answers, runs each starter's own
+// starter commits into a disposable copy, asks once for the shared answers, runs each starter's own
 // `npm run init` with derived inputs, coordinates the local API port and client URLs, then
-// turns this template into the project. Nothing outside apps/ changes until every app is
-// initialized, and a failure removes apps/ and restores the root files.
+// applies the verified stack to the original clean checkout.
 //
 //   npm run init                                  interactive
 //   npm run init -- --config stack.json --yes     non-interactive (docs/initialization.md)
@@ -11,16 +10,19 @@
 import { spawn } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
-  statSync,
+  rmdirSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setImmediate, setTimeout } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
@@ -83,7 +85,7 @@ function satisfiesEngine(version) {
 }
 
 /** HEAD exists, the tree is clean (untracked files included) and nothing was initialized. */
-export function verifyWorkspaceSafety(root, expectedHead) {
+export function verifyWorkspaceSafety(root, expectedHead, staging) {
   let head;
   try {
     head = run('git', ['rev-parse', '--verify', 'HEAD'], { cwd: root }).trim();
@@ -97,25 +99,23 @@ export function verifyWorkspaceSafety(root, expectedHead) {
   if (expectedHead !== undefined && head !== expectedHead) {
     throw new StepError(TOTAL, 'HEAD changed during initialization; the root was not changed.');
   }
-  const untracked = expectedHead === undefined ? 'all' : 'normal';
-  const status = run('git', ['status', '--porcelain=v1', `--untracked-files=${untracked}`], {
+  const phase = expectedHead === undefined ? 1 : TOTAL;
+  if (lstatSync(path.join(root, 'apps'), { throwIfNoEntry: false })) {
+    throw new StepError(phase, 'apps/ already exists. Move it aside before running init.');
+  }
+  const scope = staging ? ['--', '.', `:(exclude,literal)${path.basename(staging)}`] : [];
+  const status = run('git', ['status', '--porcelain=v1', '--untracked-files=all', ...scope], {
     cwd: root,
-  });
-  const unexpected = status
-    .split('\n')
-    .filter((line) => line !== '' && !(expectedHead !== undefined && line === '?? apps/'));
-  if (unexpected.length > 0) {
+  }).trimEnd();
+  if (status) {
     throw new StepError(
-      1,
+      phase,
       'The working tree must be clean, including untracked files, so that nothing can be lost.\n' +
-        `Commit, stash or remove these paths, then run init again:\n${unexpected.join('\n')}`,
+        `Commit, stash or remove these paths, then run init again:\n${status}`,
     );
   }
   if (existsSync(path.join(root, MARKER))) {
     throw new StepError(1, `${MARKER} exists: this project was already initialized.`);
-  }
-  if (expectedHead === undefined && existsSync(path.join(root, 'apps'))) {
-    throw new StepError(1, 'apps/ exists; remove it, then run init again.');
   }
   return head;
 }
@@ -283,42 +283,80 @@ export async function promptInputs(prompter, manifest, libs) {
 
 // --- Running the starters' initializers ---------------------------------------------------------
 
-/**
- * Runs an app's `npm run init`, showing its step lines as progress. The full output is kept and
- * shown only when it fails.
- */
-function runAppInit(app, cwd, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(npmCommand, ['run', '--silent', 'init', '--', ...args], {
-      cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, FORCE_COLOR: '0' },
-    });
-    const lines = [];
+/** Put npm and its descendants in their own process group so cancellation reaches all of them. */
+async function runNpm(cwd, args, { signal, scratch, label = `npm ${args[0]}`, onLine = () => {} }) {
+  signal.throwIfAborted();
+  const grouped = process.platform !== 'win32';
+  const child = spawn(npmCommand, args, {
+    cwd,
+    detached: grouped,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, FORCE_COLOR: '0', TMPDIR: scratch, TMP: scratch, TEMP: scratch },
+  });
+  const lines = [];
+  for (const stream of [child.stdout, child.stderr]) {
     let pending = '';
-    const collect = (chunk) => {
-      pending += chunk.toString();
-      const parts = pending.split('\n');
-      pending = parts.pop();
-      for (const line of parts) {
-        lines.push(line);
-        if (lines.length > 400) lines.shift();
-        const progress = /^\[init\] (Step \d+\/\d+: .*)$/.exec(line);
-        if (progress) console.log(`  ${app.padEnd(6)} ${progress[1]}`);
-      }
+    const collect = (line) => {
+      lines.push(line);
+      if (lines.length > 60) lines.shift();
+      onLine(line);
     };
-    child.stdout.on('data', collect);
-    child.stderr.on('data', collect);
-    child.on('error', reject);
-    child.on('close', (code) => {
-      if (pending) lines.push(pending);
-      if (code === 0) resolve(lines);
-      else {
-        const error = new Error(`${app}: its initializer failed (exit code ${code})`);
-        error.output = lines.slice(-60).join('\n');
-        reject(error);
-      }
+    stream.setEncoding('utf8').on('data', (chunk) => {
+      const parts = (pending + chunk).split('\n');
+      pending = parts.pop();
+      parts.forEach(collect);
     });
+    stream.on('end', () => {
+      if (pending) collect(pending);
+    });
+  }
+  let spawnError;
+  child.on('error', (error) => {
+    spawnError = error;
+  });
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  const send = (name) => {
+    if (!child.pid) return;
+    try {
+      if (grouped) process.kill(-child.pid, name);
+      else child.kill(name);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  };
+  let cancellation;
+  const cancel = () => {
+    cancellation = (async () => {
+      send('SIGTERM');
+      await Promise.race([closed, setTimeout(3000, undefined, { ref: false })]);
+      // A descendant can outlive npm even after its streams close.
+      send('SIGKILL');
+    })();
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const code = await closed;
+    await cancellation;
+    signal.throwIfAborted();
+    if (spawnError) throw spawnError;
+    if (code !== 0) {
+      const error = new Error(`${label} (exit code ${code})`);
+      error.output = lines.join('\n');
+      throw error;
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+function runAppInit(app, cwd, args, commandOptions) {
+  return runNpm(cwd, ['run', '--silent', 'init', '--', ...args], {
+    ...commandOptions,
+    label: `${app}: its initializer failed`,
+    onLine(line) {
+      const progress = /^\[init\] (Step \d+\/\d+: .*)$/.exec(line);
+      if (progress) console.log(`  ${app.padEnd(6)} ${progress[1]}`);
+    },
   });
 }
 
@@ -338,18 +376,18 @@ function createChanges(root) {
     if (!backups.has(file)) backups.set(file, existsSync(full) ? readFileSync(full) : null);
   };
   return {
-    write(file, content) {
+    write(file, content, { exclusive = false } = {}) {
+      if (exclusive) {
+        writeFileSync(path.join(root, file), content, { flag: 'wx' });
+        backups.set(file, null);
+        return;
+      }
       remember(file);
       writeFileSync(path.join(root, file), content);
     },
     remove(file) {
       const full = path.join(root, file);
       if (!existsSync(full)) return;
-      if (statSync(full).isDirectory()) {
-        for (const entry of readdirSync(full)) this.remove(path.join(file, entry));
-        rmSync(full, { recursive: true, force: true });
-        return;
-      }
       remember(file);
       rmSync(full);
     },
@@ -367,79 +405,149 @@ function createChanges(root) {
   };
 }
 
-function composeRoot(root, { inputs, configs, kept, manifest, record, apiPort }) {
+async function composeRoot(root, { inputs, configs, kept, manifest, record }, commandOptions) {
+  const write = (file, content) => writeFileSync(path.join(root, file), content);
+  const remove = (file) => rmSync(path.join(root, file), { recursive: true, force: true });
+  const renovate = {};
+  for (const app of APPS) {
+    const dir = path.join('apps', app);
+    rmSync(path.join(root, dir, '.git'), { recursive: true, force: true });
+    const workflows = path.join(root, dir, '.github/workflows');
+    if (existsSync(workflows)) {
+      for (const file of readdirSync(workflows)) {
+        const text = readFileSync(path.join(workflows, file), 'utf8');
+        write(
+          path.join('.github/workflows', workflowFileName(app, file)),
+          relocateWorkflow(text, app, file),
+        );
+      }
+    }
+    rmSync(path.join(root, dir, '.github'), { recursive: true, force: true });
+    const appRenovate = path.join(root, dir, 'renovate.json');
+    if (existsSync(appRenovate)) {
+      renovate[app] = readJson(appRenovate);
+      rmSync(appRenovate);
+    }
+  }
+  write(
+    'renovate.json',
+    `${JSON.stringify(mergeRenovate(readJson(path.join(root, 'renovate.json')), renovate), null, 2)}\n`,
+  );
+
+  const tracked = run('git', ['ls-files', '-z'], { cwd: root }).split('\0').filter(Boolean);
+  const setupOnly = manifest.setupOnly.paths;
+  const isSetupOnly = (file) =>
+    setupOnly.some((entry) => file === entry || file.startsWith(`${entry}/`));
+  for (const file of tracked) {
+    if (isSetupOnly(file) || file === 'package-lock.json') continue;
+    const text = readFileSync(path.join(root, file), 'utf8');
+    if (!/@module |@setup:/.test(text)) continue;
+    write(file, applyMarkers(text, kept));
+  }
+
+  const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+  write(
+    'README.md',
+    readme.replace(/^# .*\n/, () => `# ${inputs.displayName}\n\n${inputs.description}\n`),
+  );
+  const license = readFileSync(path.join(root, 'LICENSE'), 'utf8');
+  write(
+    'LICENSE',
+    license.replace(
+      /^Copyright \(c\) .*$/m,
+      () => `Copyright (c) ${new Date().getFullYear()} ${inputs.copyrightHolder}`,
+    ),
+  );
+  const pkg = readJson(path.join(root, 'package.json'));
+  pkg.name = configs.api.packageName.replace(/-api$/, '');
+  pkg.description = inputs.description;
+  pkg.version = '0.1.0';
+  for (const script of manifest.setupOnly.scripts) delete pkg.scripts[script];
+  if (!kept.includes('auth')) delete pkg.scripts['test:integration'];
+  write('package.json', `${JSON.stringify(pkg, null, 2)}\n`);
+  if (!kept.includes('auth')) remove('scripts/integration.mjs');
+  for (const entry of setupOnly) remove(entry);
+
+  await runNpm(root, ['ci', '--no-audit', '--no-fund'], commandOptions);
+  await runNpm(
+    root,
+    ['exec', '--', 'prettier', '--write', '--log-level=warn', '.'],
+    commandOptions,
+  );
+  await runNpm(root, ['run', '--silent', 'validate:root'], {
+    ...commandOptions,
+    label: 'Root validation failed',
+  });
+  write(MARKER, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** Applies only the validated template files and apps from this run. */
+function applyProject(root, project, head, staging) {
+  verifyWorkspaceSafety(root, head, staging);
+  const tracked = new Set(
+    run('git', ['ls-files', '-z'], { cwd: root }).split('\0').filter(Boolean),
+  );
+  const workflows = '.github/workflows';
+  const generated = readdirSync(path.join(project, workflows))
+    .map((name) => path.join(workflows, name))
+    .filter((file) => !tracked.has(file));
+  for (const file of [...generated, MARKER]) {
+    if (lstatSync(path.join(root, file), { throwIfNoEntry: false })) {
+      throw new StepError(TOTAL, `${file} already exists. Move it aside before running init.`);
+    }
+  }
+
+  const apps = path.join(root, 'apps');
+  const dependencies = path.join(root, 'node_modules');
   const changes = createChanges(root);
+  const emptied = new Set();
+  let reservedDependencies = false;
+  let installedDependencies = false;
+  // Reserve the destination exclusively. If anything is added to the reserved directory,
+  // rename fails and rollback only attempts to remove an empty directory.
+  mkdirSync(apps);
   try {
-    const renovate = {};
-    for (const app of APPS) {
-      const dir = path.join('apps', app);
-      rmSync(path.join(root, dir, '.git'), { recursive: true, force: true });
-      const workflows = path.join(root, dir, '.github/workflows');
-      if (existsSync(workflows)) {
-        for (const file of readdirSync(workflows)) {
-          const text = readFileSync(path.join(workflows, file), 'utf8');
-          changes.write(
-            path.join('.github/workflows', workflowFileName(app, file)),
-            relocateWorkflow(text, app, file),
-          );
+    for (const file of [...tracked, ...generated]) {
+      const original = path.join(root, file);
+      const staged = path.join(project, file);
+      if (!existsSync(staged)) {
+        changes.remove(file);
+        emptied.add(path.dirname(original));
+      } else {
+        const content = readFileSync(staged);
+        if (!existsSync(original) || !readFileSync(original).equals(content)) {
+          changes.write(file, content, { exclusive: !tracked.has(file) });
         }
       }
-      rmSync(path.join(root, dir, '.github'), { recursive: true, force: true });
-      const appRenovate = path.join(root, dir, 'renovate.json');
-      if (existsSync(appRenovate)) {
-        renovate[app] = readJson(appRenovate);
-        rmSync(appRenovate);
-      }
     }
-    changes.write(
-      'renovate.json',
-      `${JSON.stringify(mergeRenovate(readJson(path.join(root, 'renovate.json')), renovate), null, 2)}\n`,
-    );
-
-    const tracked = run('git', ['ls-files'], { cwd: root }).split('\n').filter(Boolean);
-    const setupOnly = manifest.setupOnly.paths;
-    const isSetupOnly = (file) =>
-      setupOnly.some((entry) => file === entry || file.startsWith(`${entry}/`));
-    for (const file of tracked) {
-      if (isSetupOnly(file) || file === 'package-lock.json') continue;
-      const text = readFileSync(path.join(root, file), 'utf8');
-      if (!/@module |@setup:/.test(text)) continue;
-      changes.write(file, applyMarkers(text, kept));
+    for (const dir of [...emptied].sort((a, b) => b.length - a.length)) {
+      if (dir !== root) removeEmptyDirectory(dir);
     }
-
-    const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
-    changes.write(
-      'README.md',
-      readme.replace(/^# .*\n/, `# ${inputs.displayName}\n\n${inputs.description}\n`),
-    );
-    const license = readFileSync(path.join(root, 'LICENSE'), 'utf8');
-    changes.write(
-      'LICENSE',
-      license.replace(
-        /^Copyright \(c\) .*$/m,
-        `Copyright (c) ${new Date().getFullYear()} ${inputs.copyrightHolder}`,
-      ),
-    );
-    const pkg = readJson(path.join(root, 'package.json'));
-    pkg.name = configs.api.packageName.replace(/-api$/, '');
-    pkg.description = inputs.description;
-    pkg.version = '0.1.0';
-    for (const script of manifest.setupOnly.scripts) delete pkg.scripts[script];
-    if (!kept.includes('auth')) delete pkg.scripts['test:integration'];
-    changes.write('package.json', `${JSON.stringify(pkg, null, 2)}\n`);
-    if (!kept.includes('auth')) changes.remove('scripts/integration.mjs');
-    for (const entry of setupOnly) changes.remove(entry);
-
-    if (!existsSync(path.join(root, 'node_modules'))) {
-      run(npmCommand, ['ci', '--no-audit', '--no-fund'], { cwd: root });
+    if (!lstatSync(dependencies, { throwIfNoEntry: false })) {
+      mkdirSync(dependencies);
+      reservedDependencies = true;
+      renameSync(path.join(project, 'node_modules'), dependencies);
+      installedDependencies = true;
     }
-    run(npmCommand, ['exec', '--', 'prettier', '--write', '--log-level=warn', '.'], { cwd: root });
-    run(npmCommand, ['run', '--silent', 'validate:root'], { cwd: root });
-    changes.write(MARKER, `${JSON.stringify(record, null, 2)}\n`);
-    log(`Root checks passed; the API listens on port ${apiPort} locally.`);
+    changes.write(MARKER, readFileSync(path.join(project, MARKER)), { exclusive: true });
+    renameSync(path.join(project, 'apps'), apps);
   } catch (error) {
     changes.restore();
+    if (installedDependencies) {
+      renameSync(dependencies, path.join(project, 'node_modules'));
+    } else if (reservedDependencies) {
+      removeEmptyDirectory(dependencies);
+    }
+    removeEmptyDirectory(apps);
     throw error;
+  }
+}
+
+function removeEmptyDirectory(directory) {
+  try {
+    rmdirSync(directory);
+  } catch (error) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error;
   }
 }
 
@@ -467,24 +575,28 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     return 0;
   }
   const root = run('git', ['rev-parse', '--show-toplevel'], { cwd }).trim();
-  const manifest = readJson(path.join(root, 'starter.modules.json'));
-  const stack = readStack(root);
   const started = Date.now();
-  let fetched = false;
-  let completed = false;
+  let staging;
+  let scratch;
   let prompter;
-  const configDir = mkdtempSync(path.join(tmpdir(), 'fullstack-starter-config-'));
-  const cleanup = () => {
-    if (fetched && !completed) rmSync(path.join(root, 'apps'), { recursive: true, force: true });
-    rmSync(configDir, { recursive: true, force: true });
+  const cancellation = new AbortController();
+  const { signal } = cancellation;
+  const onSignal = () => cancellation.abort();
+  const ask = async (prompt) => {
+    signal.throwIfAborted();
+    let abort;
+    const interrupted = new Promise((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+    try {
+      return await Promise.race([prompt(), interrupted]);
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
   };
-  const onSignal = () => {
-    cleanup();
-    console.error('\n[init] Cancelled; apps/ was removed and the root is unchanged.');
-    process.exit(130);
-  };
-  process.once('SIGINT', onSignal);
-  process.once('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
   try {
     step(1, 'Check prerequisites and the workspace');
@@ -505,14 +617,22 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     }
     if (problems.length > 0) throw new StepError(1, problems.join('\n  - '));
     const head = verifyWorkspaceSafety(root);
+    staging = mkdtempSync(path.join(root, '.fullstack-init-'));
+    scratch = mkdtempSync(path.join(tmpdir(), 'tamson-stack-'));
+    const commandOptions = { signal, scratch };
+    const project = path.join(staging, 'project');
+    fetchStarter({ kind: 'local', location: root }, head, project);
+    const manifest = readJson(path.join(project, 'starter.modules.json'));
+    const stack = readStack(project);
 
     step(2, 'Fetch the pinned starters and check the inputs');
-    fetched = true;
     for (const app of APPS) {
+      await setImmediate();
+      signal.throwIfAborted();
       const entry = stack.apps[app];
       const source = starterSource(entry);
       try {
-        fetchStarter(source, entry.commit, path.join(root, 'apps', app));
+        fetchStarter(source, entry.commit, path.join(project, 'apps', app));
       } catch (error) {
         throw new StepError(
           2,
@@ -525,7 +645,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
       }
       log(`${app.padEnd(6)} ${entry.starter} ${entry.commit.slice(0, 12)}`);
     }
-    const libs = await loadLibraries(root);
+    const libs = await loadLibraries(project);
 
     let inputs;
     if (args.config) {
@@ -533,11 +653,9 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     } else {
       prompter = libs.prompt.createPrompter();
       try {
-        inputs = await promptInputs(prompter, manifest, libs);
+        inputs = await ask(() => promptInputs(prompter, manifest, libs));
       } catch (error) {
         if (error instanceof libs.prompt.PromptCancelled) {
-          prompter.close();
-          cleanup();
           log('Cancelled; nothing was changed.');
           return 1;
         }
@@ -547,6 +665,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     const kept = Array.isArray(inputs.modules) ? inputs.modules : [];
     const selection = appModules(manifest, kept, libs.manifests);
     const predictedPort = await libs.apiSetup.freePort(libs.apiSetup.LOCAL_API_PORT);
+    signal.throwIfAborted();
     let configs = appConfigs(inputs, selection, libs, { apiPort: predictedPort });
     const checked = stackProblems(inputs, configs, manifest, libs);
     if (checked.problems.length > 0) {
@@ -568,24 +687,24 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     if (args.dryRun) {
       step(3, "Check each app's inputs with its own initializer (dry run)");
       for (const app of APPS) {
-        await runAppInit(app, path.join(root, 'apps', app), [
-          '--config',
-          writeConfig(configDir, app, configs[app]),
-          '--yes',
-          '--dry-run',
-        ]);
+        await runAppInit(
+          app,
+          path.join(project, 'apps', app),
+          ['--config', writeConfig(scratch, app, configs[app]), '--yes', '--dry-run'],
+          commandOptions,
+        );
       }
-      cleanup();
       log('Dry run passed; nothing was written.');
       return 0;
     }
     if (prompter && !args.yes) {
-      const proceed = await prompter
-        .confirm('Create the project with this plan?')
-        .catch(() => false);
+      const proceed = await ask(() => prompter.confirm('Create the project with this plan?')).catch(
+        (error) => {
+          if (error instanceof libs.prompt.PromptCancelled) return false;
+          throw error;
+        },
+      );
       if (!proceed) {
-        prompter.close();
-        cleanup();
         log('Cancelled; nothing was changed.');
         return 1;
       }
@@ -597,16 +716,17 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     for (const [index, app] of APPS.entries()) {
       step(3 + index, `Initialize ${titlesByApp[app]} (${stack.apps[app].starter} npm run init)`);
       const appStarted = Date.now();
-      await runAppInit(app, path.join(root, 'apps', app), [
-        '--config',
-        writeConfig(configDir, app, configs[app]),
-        '--yes',
-      ]).catch((error) => {
+      await runAppInit(
+        app,
+        path.join(project, 'apps', app),
+        ['--config', writeConfig(scratch, app, configs[app]), '--yes'],
+        commandOptions,
+      ).catch((error) => {
         throw new StepError(3 + index, error.message, error.output);
       });
       log(`${app} initialized in ${Math.round((Date.now() - appStarted) / 1000)} s`);
       if (app === 'api') {
-        const envFile = path.join(root, 'apps/api/.env');
+        const envFile = path.join(project, 'apps/api/.env');
         const port = existsSync(envFile)
           ? Number(readEnvValue(readFileSync(envFile, 'utf8'), 'PORT'))
           : NaN;
@@ -616,10 +736,9 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     }
 
     step(6, 'Compose the stack and check the root');
-    verifyWorkspaceSafety(root, head);
     const record = {
       starter: manifest.starter,
-      starterVersion: `${readJson(path.join(root, 'package.json')).version}+${head.slice(0, 12)}`,
+      starterVersion: `${readJson(path.join(project, 'package.json')).version}+${head.slice(0, 12)}`,
       standardsVersion: manifest.standardsVersion,
       profile,
       modules: kept,
@@ -630,27 +749,37 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
         ]),
       ),
     };
-    composeRoot(root, { inputs, configs, kept, manifest, record, apiPort });
-    completed = true;
-    cleanup();
+    await composeRoot(project, { inputs, configs, kept, manifest, record }, commandOptions);
+    await setImmediate();
+    signal.throwIfAborted();
+    applyProject(root, project, head, staging);
+    log(`Root checks passed; the API listens on port ${apiPort} locally.`);
     const seconds = Math.round((Date.now() - started) / 1000);
     console.log(`
 [init] Done in ${seconds} s: ${inputs.displayName} (${profile} profile).
 ${nextSteps(kept, apiPort)}`);
     return 0;
   } catch (error) {
-    prompter?.close();
-    cleanup();
+    if (signal.aborted) {
+      if (process.stdin.isRaw) {
+        process.stdin.setRawMode(false);
+        process.stdout.write('\u001b[?25h');
+      }
+      process.stdin.pause();
+      console.error('\n[init] Cancelled; the staged project was discarded.');
+      return 130;
+    }
     const where = error instanceof StepError ? `Step ${error.step}/${TOTAL} failed` : 'Failed';
     console.error(`\n[init] ${where}: ${error.message}`);
     if (error.output) console.error(error.output);
     console.error(
-      fetched
-        ? '[init] apps/ was removed and the root files are unchanged; fix the cause and run init again.'
-        : '[init] Nothing was changed.',
+      '[init] Fix the cause and run init again. Staging files from this run were discarded.',
     );
     return 1;
   } finally {
+    prompter?.close();
+    if (staging) rmSync(staging, { recursive: true, force: true });
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
   }

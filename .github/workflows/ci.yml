@@ -48,7 +48,7 @@ jobs:
       - run: npm audit signatures
 
   # @setup:start
-  # Composes the pinned starters in two profiles and runs every gate of the result. While the
+  # Composes the pinned starters in three profiles and validates the results. While the
   # starter repositories are private, the STARTERS_READ_TOKEN secret must hold a fine-grained
   # token with read-only Contents access to them; it is used only by checkout.
   compose:
@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [recommended, minimal]
+        profile: [recommended, full, minimal]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

@@ -7,8 +7,34 @@ import {
   contractProblems,
   needsAlignment,
   readEnvValue,
+  selectWebEnvironment,
   setEnvValue,
 } from './stack.mjs';
+
+describe('web development environment', () => {
+  it('selects and advertises a free port and matching origin before preflight', async () => {
+    const ports = {
+      isPortFree: async (port) => port !== 3000,
+      freePort: async (start) => {
+        assert.equal(start, 3001);
+        return start;
+      },
+    };
+    assert.deepEqual(await selectWebEnvironment(ports, {}), {
+      PORT: '3001',
+      SITE_URL: 'http://localhost:3001',
+    });
+    assert.deepEqual(
+      await selectWebEnvironment(ports, { PORT: '3000', SITE_URL: 'http://127.0.0.1:3000' }),
+      { PORT: '3001', SITE_URL: 'http://127.0.0.1:3001' },
+    );
+    assert.deepEqual(
+      await selectWebEnvironment(ports, { PORT: '3005', SITE_URL: 'https://dev.example.com' }),
+      { PORT: '3005', SITE_URL: 'https://dev.example.com' },
+    );
+    await assert.rejects(selectWebEnvironment(ports, { PORT: '0' }), /Set PORT/);
+  });
+});
 
 describe('client API addresses', () => {
   it('follows the API port for local addresses only', () => {

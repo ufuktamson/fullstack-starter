@@ -1,0 +1,8 @@
+{
+  "displayName": "Orbit Field Plus",
+  "description": "A full stack with every optional module enabled.",
+  "copyrightHolder": "Orbit Field CI",
+  "domain": "orbit-field.example.org",
+  "siteUrl": "https://field.orbit.example.org",
+  "modules": ["auth", "rbac", "redis", "queue", "telemetry", "query", "state", "uploads"]
+}

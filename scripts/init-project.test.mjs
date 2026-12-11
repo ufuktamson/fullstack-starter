@@ -3,12 +3,13 @@
 // `npm run init` that records the config it receives. The real starters are exercised by the
 // generations recorded in docs/verification.md.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -16,6 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { parseArgs } from './init-project.mjs';
@@ -70,12 +72,24 @@ export const validateInputs = (i) => ({ problems: i.copyrightHolder ? [] : ['cop
 // Records the config, fails on request, and writes what a real initializer leaves behind.
 const INIT = `
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
 const app = process.env.FIXTURE_APP_NAME ?? JSON.parse(readFileSync('package.json', 'utf8')).name;
 const args = process.argv.slice(2);
-const config = JSON.parse(readFileSync(args[args.indexOf('--config') + 1], 'utf8'));
+const configFile = args[args.indexOf('--config') + 1];
+const config = JSON.parse(readFileSync(configFile, 'utf8'));
 console.log('[init] Step 1/8: Validate inputs and prerequisites');
 if (execFileSync('git', ['status', '--porcelain']).toString() !== '') process.exit(3);
+if (app === 'api' && process.env.FIXTURE_BARRIER) {
+  const barrier = process.env.FIXTURE_BARRIER;
+  process.on('SIGTERM', async () => {
+    await setTimeout(100);
+    writeFileSync(barrier + '.stopped', String(existsSync(configFile) && existsSync('package.json')));
+    process.exit(0);
+  });
+  writeFileSync(barrier + '.ready', process.cwd());
+  while (!existsSync(barrier + '.resume')) await setTimeout(10);
+}
 if (process.env.FIXTURE_FAIL === app) { console.error('fixture failure in ' + app); process.exit(1); }
 if (args.includes('--dry-run')) process.exit(0);
 writeFileSync('received.json', JSON.stringify(config));
@@ -150,10 +164,45 @@ function init(directory, config, args = ['--yes'], env = {}) {
   });
 }
 
+async function pauseDuringInit(directory, action) {
+  const barrier = path.join(mkdtempSync(path.join(scratch, 'barrier-')), 'api');
+  const file = path.join(path.dirname(barrier), 'config.json');
+  writeFileSync(file, JSON.stringify(config));
+  const child = spawn(process.execPath, ['scripts/init-project.mjs', '--config', file, '--yes'], {
+    cwd: directory,
+    env: { ...process.env, TAMSON_STARTERS_SOURCE: starters, FIXTURE_BARRIER: barrier },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', (chunk) => (output += chunk));
+  }
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  const timeout = AbortSignal.timeout(10_000);
+  try {
+    while (!existsSync(barrier + '.ready')) {
+      assert.equal(child.exitCode, null, output);
+      await setTimeout(10, undefined, { signal: timeout });
+    }
+    const stagedApp = readFileSync(barrier + '.ready', 'utf8');
+    assert.notEqual(stagedApp, path.join(directory, 'apps', 'api'));
+    assert.equal(existsSync(path.join(directory, 'apps')), false);
+    await action(child, barrier);
+    const status = await closed;
+    assert.equal(existsSync(stagedApp), false, 'the staged app is removed on exit');
+    assert.ok(!readdirSync(directory).some((name) => name.startsWith('.fullstack-init-')));
+    return { status, output };
+  } finally {
+    writeFileSync(barrier + '.resume', '');
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await closed;
+  }
+}
+
 const config = {
   displayName: 'Acme Field',
   description: 'Field work for Acme.',
-  copyrightHolder: 'Acme Ltd',
+  copyrightHolder: 'Acme $& Partners',
   domain: 'acme.com',
   modules: ['auth', 'redis'],
 };
@@ -218,7 +267,7 @@ describe('init', () => {
     );
     assert.match(
       readFileSync(path.join(directory, 'LICENSE'), 'utf8'),
-      /Copyright \(c\) \d{4} Acme Ltd/,
+      /Copyright \(c\) \d{4} Acme \$& Partners/,
     );
     for (const removed of [
       'scripts/init-project.mjs',
@@ -275,6 +324,49 @@ describe('init', () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /working tree must be clean[\s\S]*notes\.txt/);
     assert.equal(existsSync(path.join(directory, 'apps')), false);
+  });
+
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    it(`waits for an active initializer before cleaning up on ${signal}`, async () => {
+      const directory = freshTemplate();
+      let marker;
+      const result = await pauseDuringInit(directory, (child, barrier) => {
+        marker = barrier + '.stopped';
+        assert.equal(child.kill(signal), true);
+      });
+      assert.equal(result.status, 130, result.output);
+      assert.equal(readFileSync(marker, 'utf8'), 'true', 'the child exited while staging existed');
+      assert.equal(git(directory, 'status', '--porcelain'), '');
+    });
+  }
+
+  it('preserves intervening tracked edits and refuses to apply the staged project', async () => {
+    const directory = freshTemplate();
+    const readme = path.join(directory, 'README.md');
+    const edit = readFileSync(readme, 'utf8') + '\nMy notes.\n';
+    const result = await pauseDuringInit(directory, (_child, barrier) => {
+      writeFileSync(readme, edit);
+      writeFileSync(barrier + '.resume', '');
+    });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /Step 6\/6 failed: The working tree must be clean/);
+    assert.equal(readFileSync(readme, 'utf8'), edit);
+    assert.equal(git(directory, 'status', '--porcelain'), 'M README.md');
+  });
+
+  it('refuses a destination apps directory created during staging and preserves its contents', async () => {
+    const directory = freshTemplate();
+    const apps = path.join(directory, 'apps');
+    const userFile = path.join(apps, 'mine.txt');
+    const result = await pauseDuringInit(directory, (_child, barrier) => {
+      mkdirSync(apps);
+      writeFileSync(userFile, 'my intervening file');
+      writeFileSync(barrier + '.resume', '');
+    });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /Step 6\/6 failed: apps\/ already exists/);
+    assert.equal(readFileSync(userFile, 'utf8'), 'my intervening file');
+    assert.equal(git(directory, 'status', '--porcelain'), '?? apps/');
   });
 });
 

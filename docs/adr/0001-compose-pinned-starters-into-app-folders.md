@@ -45,3 +45,9 @@ and quality gates are verified per starter. Generation must be reproducible and 
 Starter improvements reach the full-stack starter by updating `stack.json` and re-running the
 verification. Root `npm run validate` runs four gates sequentially, so it is slower than one
 app's. App workflows duplicate some setup per app; path filters keep runs to the changed app.
+
+## Implementation clarification
+
+The `apps/` tree and root files are composed and validated in a run-owned staging directory.
+The initializer rechecks the original workspace immediately before applying and discards only
+its own staging files on cancellation or failure.

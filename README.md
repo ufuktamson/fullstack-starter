@@ -13,12 +13,23 @@ own: no submodules, no upstream link and no shared packages.
 
 ### Create a project
 
-With [create-tamson-app](https://github.com/ufuktamson/create-tamson-app) (not on npm yet; its README
-explains running it from a clone):
+For the private preview, run this from the directory containing the local checkouts of
+`create-tamson-app`, `fullstack-starter` and the three app starters. The app checkouts must
+contain the commits listed in `fullstack-starter/stack.json`.
 
 ```sh
-npx create-tamson-app --starter fullstack my-stack          # asks the questions
-npx create-tamson-app --starter fullstack my-stack --profile recommended \
+npm --prefix create-tamson-app ci
+npm --prefix create-tamson-app run build
+TAMSON_STARTERS_SOURCE="$PWD" node create-tamson-app/dist/cli.js my-stack \
+  --starter fullstack --source "$PWD/fullstack-starter" --ref main
+```
+
+After the public npm and starter releases, use
+[create-tamson-app](https://github.com/ufuktamson/create-tamson-app) from npm:
+
+```sh
+npm create tamson-app -- my-stack --starter fullstack      # asks the questions
+npm create tamson-app -- my-stack --starter fullstack --profile recommended \
   --set displayName="Acme Field" --set description="Field service for Acme." \
   --set copyrightHolder="Acme Ltd" --set domain=acme.com
 ```
@@ -27,17 +38,13 @@ Or by hand, from a copy of this repository:
 
 ```sh
 nvm install && nvm use     # Node.js 26.15 or later 26.x
-npm run init               # interactive; or: npm run init -- --config stack-inputs.json --yes
+TAMSON_STARTERS_SOURCE=/path/to/checkouts npm run init
 ```
 
-Generation takes about four minutes: each app installs its dependencies and passes its own
-gates before anything is applied. If a step fails, `apps/` is removed and the root files are
-restored. Inputs, profiles and advanced settings: [docs/initialization.md](docs/initialization.md).
+Generation takes a few minutes. Each app installs its dependencies and passes its own gates in
+staging. A failed run discards the staged project. Inputs, profiles and advanced settings:
+[docs/initialization.md](docs/initialization.md).
 How it works: [docs/architecture.md](docs/architecture.md).
-
-**Private preview:** the starter repositories are private and the pinned commits are not
-published yet. Point the initializer at local clones with
-`TAMSON_STARTERS_SOURCE=/path/to/folder-with-the-three-starters`.
 
 <!-- @setup:end -->
 

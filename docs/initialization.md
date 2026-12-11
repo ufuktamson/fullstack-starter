@@ -8,8 +8,9 @@ anything.
 ## Steps
 
 1. **Prerequisites and workspace:** Node.js 26.15+, Git, npm, `tar`; a clean tree; no `apps/`.
-2. **Fetch the pinned starters and check the inputs:** fetch them from `stack.json` into `apps/api`, `apps/web` and
-   `apps/mobile`, verifying each commit. `TAMSON_STARTERS_SOURCE` names a directory of local
+2. **Fetch the pinned starters and check the inputs:** archive the committed template into a
+   temporary directory owned by this run. Fetch the commits in `stack.json` into the staged
+   `apps/api`, `apps/web` and `apps/mobile`, verifying each commit. `TAMSON_STARTERS_SOURCE` names a directory of local
    clones (`nestjs-starter`, `nextjs-starter`, `react-native-starter`); otherwise the
    repository URLs are used with your own Git access. Then the questions, or the config, are
    checked with the starters' own rules, and the plan is shown.
@@ -19,9 +20,12 @@ anything.
 5. **Initialize the mobile app**, signing in to the API's port.
 6. **Compose the root:** app workflows and Renovate rules move to the root, root markers are
    applied, the identity is written to `package.json`, `README.md` and `LICENSE`, setup-only
-   files are removed, and the root checks run. `.starter-kit.json` is written last.
+   files are removed, and the root checks run in staging. Before applying, init rechecks the
+   original commit, the working tree and destination paths. `.starter-kit.json` records completion.
 
-A failure at any step removes `apps/` and leaves the root files as they were.
+A failed or cancelled run discards its own staging directory. On cancellation the initializer
+first stops and waits for the active npm command and its subprocesses. An edit, commit or
+conflicting destination created during staging makes init stop and preserve the user's work.
 
 ## Inputs
 

@@ -115,13 +115,39 @@ async function apiSetupModule(root) {
   return import(pathToFileURL(path.join(appDir(root, 'api'), 'scripts/setup-env.mjs')).href);
 }
 
+/** Resolve the web origin once so setup, predev and Next.js agree. */
+export async function selectWebEnvironment({ isPortFree, freePort }, env = process.env) {
+  const preferred = Number(env.PORT ?? WEB_PORT);
+  if (!Number.isInteger(preferred) || preferred < 1 || preferred > 65535) {
+    throw new Error('Set PORT to a number from 1 to 65535, or unset it to use port 3000.');
+  }
+  const port = (await isPortFree(preferred))
+    ? preferred
+    : await freePort(preferred + 1, { attempts: Math.min(50, 65535 - preferred) });
+  let origin = env.SITE_URL ?? `http://localhost:${port}`;
+  if (port !== preferred) {
+    const configured = URL.parse(origin);
+    if (
+      configured &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(configured.hostname) &&
+      Number(configured.port) === preferred
+    ) {
+      configured.port = String(port);
+      origin = configured.origin;
+    }
+    console.log(`Port ${preferred} is in use: the web app uses ${port} for this run.`);
+  }
+  return { ...env, PORT: String(port), SITE_URL: origin };
+}
+
 function readText(file) {
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 }
 
 /** `platformChecks: false` skips the mobile app's iOS and Android checks (npm run dev). */
-export async function setup(root, { platformChecks = true } = {}) {
+export async function setup(root, { platformChecks = true, webEnv } = {}) {
   if (!requireApps(root)) return 1;
+  webEnv ??= await selectWebEnvironment(await apiSetupModule(root));
   for (const app of APPS) {
     if (existsSync(path.join(appDir(root, app), 'node_modules'))) continue;
     console.log(`\nInstalling apps/${app} dependencies (npm ci)…`);
@@ -158,7 +184,8 @@ export async function setup(root, { platformChecks = true } = {}) {
       );
       continue;
     }
-    if (runIn(dir, process.execPath, args) !== 0 && app === 'web') status = 1;
+    const options = app === 'web' ? { env: webEnv } : {};
+    if (runIn(dir, process.execPath, args, options) !== 0 && app === 'web') status = 1;
   }
   console.log('');
   if (status !== 0) {
@@ -183,7 +210,9 @@ function prefixed(name, color, child) {
 }
 
 export async function dev(root) {
-  if ((await setup(root, { platformChecks: false })) !== 0) return 1;
+  if (!requireApps(root)) return 1;
+  const webEnv = await selectWebEnvironment(await apiSetupModule(root));
+  if ((await setup(root, { platformChecks: false, webEnv })) !== 0) return 1;
   const api = appDir(root, 'api');
   if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
     fail(
@@ -207,18 +236,9 @@ export async function dev(root) {
     return 1;
   }
 
-  const { isPortFree, freePort } = await apiSetupModule(root);
-  const webEnv = { ...process.env };
-  let webPort = Number(process.env.PORT ?? WEB_PORT);
-  if (!(await isPortFree(webPort))) {
-    webPort = await freePort(webPort + 1);
-    console.log(`Port ${WEB_PORT} is in use: the web app uses ${webPort} for this run.`);
-  }
-  webEnv.PORT = String(webPort);
-  webEnv.SITE_URL ??= `http://localhost:${webPort}`;
   const apiPort = readEnvValue(readFileSync(path.join(api, '.env'), 'utf8'), 'PORT');
   console.log(
-    `\nAPI http://127.0.0.1:${apiPort}/docs · web http://localhost:${webPort}` +
+    `\nAPI http://127.0.0.1:${apiPort}/docs · web http://localhost:${webEnv.PORT}` +
       ' · mobile: "npm run ios" or "npm run android" in a second terminal · Ctrl+C stops both',
   );
   const children = [
@@ -323,7 +343,12 @@ async function main() {
     fail(`Usage: node scripts/stack.mjs <${Object.keys(COMMANDS).join('|')}>`);
     return 1;
   }
-  return command(root);
+  try {
+    return await command(root);
+  } catch (error) {
+    fail(error.message);
+    return 1;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main();
