@@ -13,7 +13,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { styleText } from 'node:util';
+import { stripVTControlCharacters, styleText } from 'node:util';
 
 export const APPS = ['api', 'web', 'mobile'];
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -146,7 +146,7 @@ function readText(file) {
 }
 
 /** `platformChecks: false` skips the mobile app's iOS and Android checks (npm run dev). */
-export async function setup(root, { platformChecks = true, webEnv } = {}) {
+export async function setup(root, { platformChecks = true, webEnv, startingDev = false } = {}) {
   if (!requireApps(root)) return 1;
   webEnv ??= await selectWebEnvironment(await apiSetupModule(root));
   for (const app of APPS) {
@@ -157,13 +157,15 @@ export async function setup(root, { platformChecks = true, webEnv } = {}) {
       return 1;
     }
   }
-  console.log('\nAPI (apps/api)');
-  const apiStatus = runIn(appDir(root, 'api'), process.execPath, ['scripts/setup-env.mjs']);
+  if (!startingDev || verbose()) console.log('\nAPI (apps/api)');
+  const setupApp = startingDev ? setupStep : runIn;
+  const apiStatus = setupApp(appDir(root, 'api'), process.execPath, ['scripts/setup-env.mjs']);
   const apiEnv = readText(path.join(appDir(root, 'api'), '.env'));
   const apiPort = apiEnv === undefined ? undefined : readEnvValue(apiEnv, 'PORT');
   let status = apiStatus;
   for (const [app, client] of Object.entries(CLIENTS)) {
-    console.log(`\n${app === 'web' ? 'Web app (apps/web)' : 'Mobile app (apps/mobile)'}`);
+    if (!startingDev || verbose())
+      console.log(`\n${app === 'web' ? 'Web app (apps/web)' : 'Mobile app (apps/mobile)'}`);
     const dir = appDir(root, app);
     const usesApi = readText(path.join(dir, '.env.example'))?.includes(`${client.key}=`) ?? false;
     const wanted = apiPort && usesApi ? client.url(apiPort) : undefined;
@@ -180,20 +182,21 @@ export async function setup(root, { platformChecks = true, webEnv } = {}) {
     }
     // The mobile check reports iOS and Android readiness; only the platform you build needs it.
     if (app === 'mobile' && !platformChecks && existsSync(envFile)) {
-      console.log(
-        '✔ .env exists; "npm run ios" and "npm run android" check their own prerequisites.',
-      );
+      if (!startingDev || verbose())
+        console.log(
+          '✔ .env exists; "npm run ios" and "npm run android" check their own prerequisites.',
+        );
       continue;
     }
     const options = app === 'web' ? { env: webEnv } : {};
-    if (runIn(dir, process.execPath, args, options) !== 0 && app === 'web') status = 1;
+    if (setupApp(dir, process.execPath, args, options) !== 0 && app === 'web') status = 1;
   }
-  console.log('');
+  if (!startingDev) console.log('');
   if (status !== 0) {
     fail('Setup found problems; each line marked ✖ above names the fix.');
     return 1;
   }
-  ok(`Ready. API port ${apiPort ?? 'unknown'}; run "npm run dev".`);
+  if (!startingDev) ok(`Ready. API port ${apiPort ?? 'unknown'}. Start with npm run dev.`);
   return 0;
 }
 
@@ -228,18 +231,45 @@ function prefixed(name, color, child) {
   }
 }
 
-function setupStep(cwd, command, args) {
-  if (verbose()) return runIn(cwd, command, args);
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
-  const diagnostics = [result.stdout, result.stderr, result.error?.message]
-    .filter(Boolean)
-    .join('\n')
-    .trim();
-  if (result.status !== 0 && diagnostics) console.error(diagnostics);
-  else
-    for (const line of diagnostics.split('\n')) {
-      if (/\bwarn(?:ing)?\b/i.test(line)) console.error(line);
-    }
+const routineSetup = [
+  /^✔ (?:Local setup looks good\.|\.env(?:\.local)? already exists; it was left unchanged\.)$/,
+  /^(?:Container|Network|Volume) \S+ (?:Creating|Created|Starting|Started|Waiting|Healthy|Running)$/,
+  /^(?:Loaded Prisma config from |Prisma schema loaded from |Datasource "|Applying migration |All migrations have been successfully applied\.)/,
+  /^(?:\d+ migrations? found|No pending migrations to apply\.|The following migration\(s\) have been applied:)/,
+];
+
+export function setupOutput({ status, stdout, stderr, error }, detailed = false) {
+  const lines = (text) =>
+    (text ?? '')
+      .split('\n')
+      .filter((line) => {
+        const plain = stripVTControlCharacters(line).trim();
+        return (
+          detailed ||
+          status !== 0 ||
+          (plain &&
+            (/\b(?:warn(?:ing)?|error|fatal|fail(?:ed|ure)?)\b/i.test(plain) ||
+              !routineSetup.some((pattern) => pattern.test(plain))))
+        );
+      })
+      .join('\n');
+  return {
+    output: lines(stdout),
+    diagnostics: [lines(stderr), error?.message].filter(Boolean).join('\n'),
+  };
+}
+
+function setupStep(cwd, command, args, options = {}) {
+  if (verbose()) return runIn(cwd, command, args, options);
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    ...options,
+  });
+  const { output, diagnostics } = setupOutput(result);
+  if (output) console.log(output);
+  if (diagnostics) console.error(diagnostics);
   return result.status ?? 1;
 }
 
@@ -263,9 +293,12 @@ export async function waitForReadiness(url, signal) {
 export async function dev(root) {
   if (!requireApps(root)) return 1;
   const webEnv = await selectWebEnvironment(await apiSetupModule(root));
-  if ((await setup(root, { platformChecks: false, webEnv })) !== 0) return 1;
+  console.log('Starting the local stack. For detailed logs, use npm run dev -- --verbose.');
+  if ((await setup(root, { platformChecks: false, webEnv, startingDev: true })) !== 0) return 1;
   const api = appDir(root, 'api');
-  if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
+  const docker = spawnSync('docker', ['info'], { stdio: ['ignore', 'ignore', 'inherit'] });
+  if (docker.status !== 0) {
+    if (docker.error) fail(docker.error.message);
     fail(
       'Docker is not running. The API needs PostgreSQL in Docker: start Docker Desktop (or ' +
         'another Docker engine), then run "npm run dev" again.',
@@ -276,13 +309,10 @@ export async function dev(root) {
     readFileSync(path.join(api, 'compose.yaml'), 'utf8'),
     readText(path.join(api, '.env')),
   );
-  console.log(`\nStarting ${services.join(' and ')} in Docker…`);
   if (setupStep(api, 'docker', ['compose', 'up', '--detach', '--wait', ...services]) !== 0) {
     fail('Docker Compose could not start the services; its output above names the cause.');
     return 1;
   }
-  ok(`${services.join(' and ')} ready`);
-  console.log('\nApplying database migrations…');
   if (setupStep(api, npm, ['run', '--silent', 'db:migrate']) !== 0) {
     fail('Migrations failed; the output above names the cause.');
     return 1;
@@ -292,7 +322,6 @@ export async function dev(root) {
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const webUrl = `http://localhost:${webEnv.PORT}`;
   const { PORT: _webPort, ...apiEnv } = process.env;
-  console.log('\nStarting the API and web app…');
   const grouped = process.platform !== 'win32';
   const children = [
     [
@@ -316,10 +345,10 @@ export async function dev(root) {
       }),
     ],
   ];
-  return superviseDev(children, { apiUrl, webUrl, grouped });
+  return superviseDev(children, { apiUrl, webUrl, grouped, services });
 }
 
-export async function superviseDev(children, { apiUrl, webUrl, grouped }) {
+export async function superviseDev(children, { apiUrl, webUrl, grouped, services = [] }) {
   let stopping = false;
   let failed = false;
   const readiness = new AbortController();
@@ -377,6 +406,10 @@ export async function superviseDev(children, { apiUrl, webUrl, grouped }) {
       console.log(
         `\nStack ready\n  Web         ${webUrl}\n  API         ${apiUrl}\n  Swagger     ${apiUrl}/docs`,
       );
+      if (services.length) {
+        const storage = services.includes('redis') ? 'PostgreSQL + Redis' : 'PostgreSQL';
+        console.log(`  Database    ${storage} ready, migrations checked`);
+      }
       console.log('  Mobile      npm run ios or npm run android (in another terminal)');
       console.log('  Ctrl+C stops the app servers. npm run services:stop stops Docker.');
     }

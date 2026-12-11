@@ -10,9 +10,26 @@ import {
   needsAlignment,
   readEnvValue,
   selectWebEnvironment,
+  setupOutput,
   setEnvValue,
   superviseDev,
 } from './stack.mjs';
+
+it('preserves startup diagnostics in concise mode and shows every line when requested', () => {
+  const result = {
+    status: 0,
+    stdout: '✔ Local setup looks good.\nContainer api-db Healthy\nunexpected database note\n',
+    stderr: 'Loaded Prisma config from prisma.config.ts.\nWarning: database extension is missing\n',
+  };
+  assert.deepEqual(setupOutput(result), {
+    output: 'unexpected database note',
+    diagnostics: 'Warning: database extension is missing',
+  });
+  for (const view of [setupOutput({ ...result, status: 1 }), setupOutput(result, true)]) {
+    assert.equal(view.output, result.stdout);
+    assert.equal(view.diagnostics, result.stderr);
+  }
+});
 
 describe('web development environment', () => {
   it('selects and advertises a free port and matching origin before preflight', async () => {

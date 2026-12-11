@@ -20,32 +20,32 @@
       "apps": { "api": ["rbac"] }
     },
     "redis": {
-      "title": "Shared cache and rate limits",
+      "title": "Shared cache and rate limits (Redis)",
       "description": "Reduce repeat database reads and share request limits between API instances. Redis runs as a separate service in Docker.",
       "recommended": false,
       "apps": { "api": ["redis"] }
     },
     "queue": {
-      "title": "Background jobs",
+      "title": "Background jobs (BullMQ)",
       "description": "Move slow work out of the request so users get a quick response. BullMQ uses Redis to run jobs and retry failures. Includes a report job example.",
       "recommended": false,
       "dependsOn": ["redis"],
       "apps": { "api": ["queue"] }
     },
     "telemetry": {
-      "title": "Request tracing",
+      "title": "Request tracing (OpenTelemetry)",
       "description": "Find where a request spends time. OpenTelemetry exports traces after you configure a collector; it is off by default.",
       "recommended": true,
       "apps": { "api": ["telemetry"], "web": ["telemetry"] }
     },
     "query": {
-      "title": "API data fetching and caching",
+      "title": "API data fetching and caching (TanStack Query)",
       "description": "Load and refresh API data in the browser without repeating requests. TanStack Query caches results. Try the service-status example.",
       "recommended": true,
       "apps": { "web": ["query"] }
     },
     "state": {
-      "title": "Shared browser state",
+      "title": "Shared browser state (Zustand)",
       "description": "Keep interface choices across screens. Zustand shares state, and browser storage remembers which demo tips you dismissed.",
       "recommended": true,
       "apps": { "web": ["state"] }

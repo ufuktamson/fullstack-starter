@@ -78,7 +78,7 @@ describe('stack modules', () => {
     assert.equal(deriveProfile(manifest, []), 'minimal');
     assert.equal(deriveProfile(manifest, ['auth']), 'custom');
     assert.deepEqual(moduleSelectionProblems(manifest, ['queue', 'nope']), [
-      'Background jobs needs Shared cache and rate limits: add "redis" or remove "queue"',
+      'Background jobs (BullMQ) needs Shared cache and rate limits (Redis): add "redis" or remove "queue"',
       'Unknown module "nope"; available: auth, rbac, redis, queue, telemetry, query, state, uploads',
     ]);
   });

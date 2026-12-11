@@ -32,9 +32,10 @@ export function projectSummary({ displayName, copyrightHolder, profile, features
     '',
     'Review your project',
     '  Name: ' + displayName,
-    '  Code owner: ' + copyrightHolder,
+    '  Code owner (in the license): ' + copyrightHolder,
     '  Profile: ' + profile,
-    '  Features: ' + (features.join(', ') || 'Core only'),
+    '  Features:',
+    ...(features.length ? features.map((feature) => '    - ' + feature) : ['    - Core only']),
     ...extras.map((item) => '  ' + item),
   ].join('\n');
 }
@@ -59,3 +60,45 @@ export function progress(number, total, title) {
 }
 
 export const languageName = (code) => ({ en: 'English', tr: 'Turkish (example)' })[code] ?? code;
+
+/** Report a running command without leaving a timer or a partial terminal line behind. */
+export function trackOperation(
+  title,
+  { stream = process.stdout, interval, enabled = !nested() } = {},
+) {
+  if (!enabled) return { write: (report) => report(), finish() {} };
+  const rich =
+    stream.isTTY && !verbose() && process.env.TAMSON_PLAIN !== '1' && process.env.TERM !== 'dumb';
+  const started = Date.now();
+  const elapsed = () => Math.floor((Date.now() - started) / 1000) + 's';
+  const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+  let frame = 0;
+  const draw = () => {
+    const line = title + ' (' + elapsed() + ')';
+    if (rich)
+      stream.write(
+        '\r\u001b[K  ' +
+          frames[frame++ % frames.length] +
+          ' ' +
+          line.slice(0, Math.max(1, (stream.columns ?? 80) - 5)),
+      );
+    else stream.write('  Working: ' + line + '\n');
+  };
+  const clear = () => {
+    if (rich) stream.write('\r\u001b[K');
+  };
+  draw();
+  const timer = setInterval(draw, interval ?? (rich ? 100 : 10_000)).unref();
+  return {
+    write(report) {
+      clear();
+      report();
+      if (rich) draw();
+    },
+    finish(success) {
+      clearInterval(timer);
+      clear();
+      stream.write((success ? '  ✔ ' : '  ✖ ') + title + ' (' + elapsed() + ')\n');
+    },
+  };
+}

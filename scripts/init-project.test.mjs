@@ -314,7 +314,10 @@ describe('init', () => {
 
     const invalid = init(directory, { ...config, copyrightHolder: '', modules: ['queue'] });
     assert.equal(invalid.status, 1);
-    assert.match(invalid.stderr, /Background jobs needs Shared cache and rate limits/);
+    assert.match(
+      invalid.stderr,
+      /Background jobs \(BullMQ\) needs Shared cache and rate limits \(Redis\)/,
+    );
     assert.match(invalid.stderr, /copyrightHolder is required \(api, web, mobile\)/);
     assert.equal(git(directory, 'status', '--porcelain'), '');
   });

@@ -13,6 +13,7 @@ import {
   languageName,
   progress,
   projectSummary,
+  trackOperation,
   verbose,
   welcome,
 } from './lib/onboarding.mjs';
@@ -210,8 +211,8 @@ export async function promptInputs(prompter, manifest, libs) {
   });
   const copyrightHolder = await prompter.text('Who owns this code?', {
     hint:
-      'Enter the person or organization that owns this code, for example Maya Chen or Acme Ltd. ' +
-      'This name goes in the MIT license. Check with your employer or client if you are unsure.',
+      'Enter the person or company that owns the code, for example Maya Chen or Acme Ltd. ' +
+      'The name you enter appears in the MIT license. Check with your employer or client if you are unsure.',
     validate: (value) => (value ? undefined : 'Enter the owner as it should appear in LICENSE'),
   });
   const modules = await promptModules(prompter, manifest);
@@ -300,9 +301,10 @@ async function runNpm(
     scratch,
     label = `npm ${args[0]}`,
     onLine = (line) => {
-      if (verbose() || /\bwarn(?:ing)?\b/i.test(line)) console.log(line);
+      if (verbose() || /\b(?:warn(?:ing)?|error|fatal)\b/i.test(line)) console.log(line);
     },
     nestedApp = false,
+    operation,
   },
 ) {
   signal.throwIfAborted();
@@ -321,13 +323,16 @@ async function runNpm(
       ...(nestedApp ? { TAMSON_INIT_NESTED: '1' } : {}),
     },
   });
+  const activity = operation && trackOperation(operation);
   const lines = [];
   for (const stream of [child.stdout, child.stderr]) {
     let pending = '';
     const collect = (line) => {
       lines.push(line);
       if (lines.length > 60) lines.shift();
-      onLine(line);
+      if (activity && (verbose() || /\b(?:warn(?:ing)?|error|fatal)\b/i.test(line))) {
+        activity.write(() => onLine(line));
+      } else if (!activity) onLine(line);
     };
     stream.setEncoding('utf8').on('data', (chunk) => {
       const parts = (pending + chunk).split('\n');
@@ -362,6 +367,7 @@ async function runNpm(
     })();
   };
   signal.addEventListener('abort', cancel, { once: true });
+  let succeeded = false;
   try {
     const code = await closed;
     await cancellation;
@@ -372,7 +378,9 @@ async function runNpm(
       error.output = lines.join('\n');
       throw error;
     }
+    succeeded = true;
   } finally {
+    activity?.finish(succeeded);
     signal.removeEventListener('abort', cancel);
   }
 }
@@ -381,11 +389,17 @@ function runAppInit(app, cwd, args, commandOptions) {
   return runNpm(cwd, ['run', '--silent', 'init', '--', ...args], {
     ...commandOptions,
     nestedApp: true,
+    operation: args.includes('--dry-run')
+      ? 'Check ' + app + ' inputs'
+      : 'Install and verify ' + app,
     label: `${app}: its initializer failed`,
     onLine(line) {
       const progress = /^\[init\] (Step \d+\/\d+: .*)$/.exec(line);
       if (verbose() && progress) console.log('  ' + app.padEnd(6) + ' ' + progress[1]);
-      else if (verbose() || (/\bwarn(?:ing)?\b/i.test(line) && !line.startsWith('(Use ')))
+      else if (
+        verbose() ||
+        (/\b(?:warn(?:ing)?|error|fatal)\b/i.test(line) && !line.startsWith('(Use '))
+      )
         console.log('  ' + app + ': ' + line);
     },
   });
@@ -499,7 +513,10 @@ async function composeRoot(root, { inputs, configs, kept, manifest, record }, co
   if (!kept.includes('auth')) remove('scripts/integration.mjs');
   for (const entry of setupOnly) remove(entry);
 
-  await runNpm(root, ['ci', '--no-audit', '--no-fund'], commandOptions);
+  await runNpm(root, ['ci', '--no-audit', '--no-fund'], {
+    ...commandOptions,
+    operation: 'Install stack dependencies',
+  });
   await runNpm(
     root,
     ['exec', '--', 'prettier', '--write', '--log-level=warn', '.'],
@@ -508,6 +525,7 @@ async function composeRoot(root, { inputs, configs, kept, manifest, record }, co
   await runNpm(root, ['run', '--silent', 'validate:root'], {
     ...commandOptions,
     label: 'Root validation failed',
+    operation: 'Verify the stack',
   });
   write(MARKER, `${JSON.stringify(record, null, 2)}\n`);
 }
@@ -751,7 +769,6 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     const titlesByApp = { api: 'the API', web: 'the web app', mobile: 'the mobile app' };
     for (const [index, app] of APPS.entries()) {
       step(3 + index, `Set up ${titlesByApp[app]}`);
-      const appStarted = Date.now();
       await runAppInit(
         app,
         path.join(project, 'apps', app),
@@ -760,7 +777,6 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
       ).catch((error) => {
         throw new StepError(3 + index, error.message, error.output);
       });
-      log(`${app} initialized in ${Math.round((Date.now() - appStarted) / 1000)} s`);
       if (app === 'api') {
         const envFile = path.join(project, 'apps/api/.env');
         const port = existsSync(envFile)
