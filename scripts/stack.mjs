@@ -261,7 +261,7 @@ export async function dev(root) {
         }),
     ),
   );
-  console.log('\nStopped. PostgreSQL keeps running in Docker; "npm run services:stop" stops it.');
+  console.log('\nStopped. The Docker services keep running; "npm run services:stop" stops them.');
   return results.some((code) => code !== 0) ? 1 : 0;
 }
 
