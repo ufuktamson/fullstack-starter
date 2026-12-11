@@ -4,6 +4,17 @@ Real results of the full-stack starter's checks. Template only; removed by `npm 
 
 ## Final acceptance polish (2026-12-11)
 
+The independent review follow-up passed two stack regressions covering SIGHUP
+termination of both child processes, listener cleanup and guidance for the selected
+web port. The CLI passed 24 tests in its main suite, and the two affected regressions
+passed again after lint fixes. The Next.js and NestJS prompt suites passed six tests
+each. React Native passed ten prompt and release-preflight tests and 13 auth-flow
+tests. Android release verification now rejects temporary IDs before invoking build
+tools. No native release build was run.
+
+The follow-up pins are NestJS `f7f0e7c`, Next.js `3c7b6f2` and React Native `badaf91`.
+The module manifests are byte-identical to those used in the Full generation below.
+
 - A fresh Full project generated through CLI `febf3df` from full-stack `21adc3b`, with NestJS
   `9f7639b`, Next.js `110df3b` and React Native `6c8abb3` fetched from local clones.
   The app and root validation gates passed. The result had eight modules, a `test.example`
