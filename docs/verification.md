@@ -2,12 +2,35 @@
 
 Real results of the full-stack starter's checks. Template only; removed by `npm run init`.
 
+## Final review remediation (2026-12-11)
+
+- `3c0be9f` passed 27 targeted script tests. The SIGINT and SIGTERM cases wait for the
+  running initializer to stop before deleting staging. The conflict cases preserve an
+  intervening README edit and files in a newly created destination `apps/` directory.
+  The tests also cover literal copyright text and a web port conflict.
+- The pinned module matrix still accepts all 144 selections. The template CI matrix parses
+  with Recommended, Full and Minimal, and the Full config selects all eight modules.
+- Fresh Full generation through the CLI from full-stack `3c0be9f`, using local copies of
+  NestJS `b2774ee`, Next.js `6f8c071` and React Native `72d9a7f`, completed in 142 seconds.
+  All three staged initializer validations and the root checks passed. The checkout had
+  two commits, a clean tree and no upstream. The three auth contract copies matched. The API,
+  web and mobile env files were ignored. The API and web env files had mode 600 and the mobile
+  env file contained only public Expo settings.
+- With TCP port 3000 occupied, `npm run dev` selected 3001 before running web preflight.
+  PostgreSQL and Redis became healthy, migrations applied, and API readiness on 4000 and the
+  web sign-in page on 3001 returned HTTP 200. Next.js appended its generated agent guidance
+  to the disposable web app's `AGENTS.md` on first dev startup.
+- The same generation's production Next.js build and Docker-backed auth run passed without
+  a manual config edit. Chrome passed 6/6 live web journeys, Jest passed 8/8 mobile auth client
+  tests, and Chrome passed 1/1 sign-in with the mobile-registered account. The web outage test
+  checks a fresh sign-in after restart. The mobile outage test restores its stored session.
+  The expiry tests used live API tokens. The mobile checks ran in Jest on macOS.
+
 ## Phase 8 (2026-12-11, macOS arm64, Node.js 26.15.0, Docker Desktop)
 
 Pins: nestjs-starter `b2774ee`, nextjs-starter `6f8c071`, react-native-starter `72d9a7f`.
-Generations used `create-tamson-app` from a local build with
-`TAMSON_STARTERS_SOURCE=~/starter-kit-ecosystem` (local clones; the pinned commits are not
-pushed).
+Initial generations used `create-tamson-app` from a local build with
+`TAMSON_STARTERS_SOURCE=~/starter-kit-ecosystem` and local clones.
 
 | Check                               | Result                                                                                            |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -34,10 +57,11 @@ the API and web files hold secrets and have mode 600.
   returned 200. The web app returned 200 on 3000, including `/sign-in`. Registration returned
   201, sign-in returned tokens, `/v1/users/me` returned 200. Ctrl+C stopped both servers and
   freed ports 3000 and 4000.
-- `PLAYWRIGHT_CHANNEL=chrome npm run test:integration` first failed: the standalone web server was
-  missing (second defect below). After the fixed `next.config.ts` was copied in, it passed: web live journeys 6/6 in Chrome, mobile
-  live auth client 8/8 against the same API, and web sign-in with the mobile-registered account
-  1/1. The containers and the temporary secrets file were removed afterwards.
+- The original `PLAYWRIGHT_CHANNEL=chrome npm run test:integration` run failed to start the
+  standalone web server. The rerun used the same generated checkout with the fixed
+  `next.config.ts` copied in manually. It passed web live journeys 6/6, mobile auth client
+  tests 8/8 against the same API, and web sign-in with the mobile-registered account 1/1.
+  The containers and temporary secrets file were removed afterwards.
 - Custom project `npm run dev`: PostgreSQL 5434 and Redis 6380 (6379 was taken). Readiness
   reported the database and Redis up, and the web app returned 200.
 
@@ -51,10 +75,10 @@ the API and web files hold secrets and have mode 600.
 
 ### Not verified
 
-- iOS simulator and Android emulator builds of the composed mobile app. The mobile app's native
-  files are the starter's, unchanged; its iOS setup check passed. The local Android SDK lacks
+- iOS simulator and Android emulator builds of the composed mobile app. The app uses the
+  starter's native projects and initializer. Its iOS setup check passed. The local Android SDK lacks
   platform 37 and build tools 37.0.0, and no SDK packages or Maestro were installed.
 - Mobile sign-in through the app UI on a simulator. The mobile auth client ran against the real
   API in Jest.
 - Hosted CI: no workflow was run on GitHub.
-- Generation from the default GitHub URLs: the pinned commits are local only.
+- Generation from the default GitHub URLs. The Next.js pin still needs to be made reachable.
