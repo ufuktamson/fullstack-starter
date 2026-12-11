@@ -34,7 +34,8 @@ the API and web files hold secrets and have mode 600.
   returned 200. The web app returned 200 on 3000, including `/sign-in`. Registration returned
   201, sign-in returned tokens, `/v1/users/me` returned 200. Ctrl+C stopped both servers and
   freed ports 3000 and 4000.
-- `PLAYWRIGHT_CHANNEL=chrome npm run test:integration`: web live journeys 6/6 in Chrome, mobile
+- `PLAYWRIGHT_CHANNEL=chrome npm run test:integration` first failed: the standalone web server was
+  missing (second defect below). After the fixed `next.config.ts` was copied in, it passed: web live journeys 6/6 in Chrome, mobile
   live auth client 8/8 against the same API, and web sign-in with the mobile-registered account
   1/1. The containers and the temporary secrets file were removed afterwards.
 - Custom project `npm run dev`: PostgreSQL 5434 and Redis 6380 (6379 was taken). Readiness
