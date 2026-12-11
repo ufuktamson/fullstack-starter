@@ -8,7 +8,7 @@ anything.
 ## Steps
 
 1. **Prerequisites and workspace:** Node.js 26.15+, Git, npm, `tar`; a clean tree; no `apps/`.
-2. **Fetch the pinned starters** from `stack.json` into `apps/api`, `apps/web` and
+2. **Fetch the pinned starters and check the inputs:** fetch them from `stack.json` into `apps/api`, `apps/web` and
    `apps/mobile`, verifying each commit. `TAMSON_STARTERS_SOURCE` names a directory of local
    clones (`nestjs-starter`, `nextjs-starter`, `react-native-starter`); otherwise the
    repository URLs are used with your own Git access. Then the questions, or the config, are

@@ -19,7 +19,8 @@ explains running it from a clone):
 ```sh
 npx create-tamson-app --starter fullstack my-stack          # asks the questions
 npx create-tamson-app --starter fullstack my-stack --profile recommended \
-  --set displayName="Acme Field" --set copyrightHolder="Acme Ltd" --set domain=acme.com
+  --set displayName="Acme Field" --set description="Field service for Acme." \
+  --set copyrightHolder="Acme Ltd" --set domain=acme.com
 ```
 
 Or by hand, from a copy of this repository:

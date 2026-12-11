@@ -511,7 +511,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     if (problems.length > 0) throw new StepError(1, problems.join('\n  - '));
     const head = verifyWorkspaceSafety(root);
 
-    step(2, 'Fetch the pinned starters');
+    step(2, 'Fetch the pinned starters and check the inputs');
     fetched = true;
     for (const app of APPS) {
       const entry = stack.apps[app];
@@ -555,7 +555,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     let configs = appConfigs(inputs, selection, libs, { apiPort: predictedPort });
     const checked = stackProblems(inputs, configs, manifest, libs);
     if (checked.problems.length > 0) {
-      throw new StepError(1, `Invalid input:\n  - ${checked.problems.join('\n  - ')}`);
+      throw new StepError(2, `Invalid input:\n  - ${checked.problems.join('\n  - ')}`);
     }
     for (const warning of checked.warnings) log(`Warning: ${warning}`);
     const profile = deriveProfile(manifest, kept);
