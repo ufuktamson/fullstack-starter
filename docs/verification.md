@@ -2,6 +2,26 @@
 
 Real results of the full-stack starter's checks. Template only; removed by `npm run init`.
 
+## Final acceptance polish (2026-12-11)
+
+- A fresh Full project generated through CLI `febf3df` from full-stack `21adc3b`, with NestJS
+  `9f7639b`, Next.js `110df3b` and React Native `6c8abb3` fetched from local clones.
+  The app and root validation gates passed. The result had eight modules, a `test.example`
+  development mobile identifier, two commits, and a clean tree. The CLI printed one final
+  startup summary. The three auth contract copies matched.
+- With port 3000 occupied, the generated stack started PostgreSQL and Redis and applied its
+  migrations. Web sign-in on 3001, API readiness on 4000 and Swagger returned HTTP 200.
+  Sending SIGTERM to the stack process stopped both app servers. The temporary Docker project
+  was removed. Next.js development left both tracked agent instruction files unchanged.
+- 28 targeted root tests passed, including defaults, cancellation and workspace safety.
+  The exact pins still map all 144 module choices. Comparing the standalone manifests
+  confirmed 24 NestJS, 64 Next.js and 2 mobile selections with unchanged dependency rules
+  and removal metadata.
+- A separate direct numbered-menu run generated an English-only Minimal Next.js app with no
+  production address question. CLI validation passed 81 tests. Next.js browser checks passed
+  in development, production desktop and production mobile viewports. The 82 affected mobile
+  Jest tests passed. The updated native UI was not rebuilt for device verification.
+
 ## Final review remediation (2026-12-11)
 
 - `3c0be9f` passed 27 targeted script tests. The SIGINT and SIGTERM cases wait for the
