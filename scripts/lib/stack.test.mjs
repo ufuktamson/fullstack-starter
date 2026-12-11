@@ -78,7 +78,7 @@ describe('stack modules', () => {
     assert.equal(deriveProfile(manifest, []), 'minimal');
     assert.equal(deriveProfile(manifest, ['auth']), 'custom');
     assert.deepEqual(moduleSelectionProblems(manifest, ['queue', 'nope']), [
-      'Background jobs needs Redis cache: add "redis" or remove "queue"',
+      'Background jobs needs Shared cache and rate limits: add "redis" or remove "queue"',
       'Unknown module "nope"; available: auth, rbac, redis, queue, telemetry, query, state, uploads',
     ]);
   });

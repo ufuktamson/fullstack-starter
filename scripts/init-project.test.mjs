@@ -20,7 +20,7 @@ import { after, before, describe, it } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { parseArgs } from './init-project.mjs';
+import { parseArgs, promptInputs } from './init-project.mjs';
 
 const template = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (cwd, ...args) => {
@@ -280,7 +280,9 @@ describe('init', () => {
     const marker = JSON.parse(readFileSync(path.join(directory, '.starter-kit.json'), 'utf8'));
     assert.equal(marker.profile, 'custom');
     assert.equal(marker.apps.web.commit, commits.web);
-    assert.match(result.stdout, /api {4}Step 1\/8: Validate inputs/);
+    assert.match(result.stdout, /Review your project/);
+    assert.doesNotMatch(result.stdout, /Step 1/);
+    assert.match(result.stdout, /Acme Field is ready/);
     // The finished project passes its own root format check, completion marker included.
     const format = spawnSync(
       process.execPath,
@@ -312,7 +314,7 @@ describe('init', () => {
 
     const invalid = init(directory, { ...config, copyrightHolder: '', modules: ['queue'] });
     assert.equal(invalid.status, 1);
-    assert.match(invalid.stderr, /Background jobs needs Redis cache/);
+    assert.match(invalid.stderr, /Background jobs needs Shared cache and rate limits/);
     assert.match(invalid.stderr, /copyrightHolder is required \(api, web, mobile\)/);
     assert.equal(git(directory, 'status', '--porcelain'), '');
   });
@@ -371,6 +373,55 @@ describe('init', () => {
 });
 
 describe('helpers', () => {
+  it('leaves production addresses and mobile identifiers out of the default questions', async () => {
+    const manifest = JSON.parse(readFileSync(path.join(template, 'starter.modules.json'), 'utf8'));
+    const inputs = await promptInputs(
+      {
+        heading() {},
+        note() {},
+        text(question, { initial }) {
+          if (question === 'Project name') return 'Acme Demo';
+          if (question === 'Who owns this code?') return 'Maya Chen';
+          if (question === 'One-sentence description') return initial;
+          assert.fail('Unexpected default question: ' + question);
+        },
+        select(_question, choices) {
+          return choices[0].value;
+        },
+      },
+      manifest,
+      {
+        api: {
+          deriveInputs: (value) => value,
+          toPackageName: () => 'acme-demo',
+          toDatabaseName: () => 'acme_demo',
+          validateInputs: () => ({ problems: [], warnings: [] }),
+        },
+        web: {
+          deriveInputs: (value) => value,
+          toCookiePrefix: () => 'acme-demo',
+          validateInputs: () => ({ problems: [], warnings: [] }),
+        },
+        mobile: {
+          deriveInputs: (value) => value,
+          toSlug: () => 'acme-demo',
+          toAppId: () => 'com.example.acmedemo',
+          validateInputs: () => ({ problems: [], warnings: [] }),
+        },
+        manifests: {
+          api: { modules: { users: {}, auth: {}, rbac: {}, telemetry: {} } },
+          web: { modules: { auth: {}, telemetry: {}, query: {}, state: {} } },
+          mobile: { modules: { auth: {} } },
+        },
+        webSiteUrl: 'https://example.com',
+      },
+    );
+    assert.equal(inputs.copyrightHolder, 'Maya Chen');
+    assert.equal(inputs.domain, 'example.com');
+    assert.equal(inputs.siteUrl, undefined);
+    assert.deepEqual(inputs.locales, ['en', 'tr']);
+  });
+
   it('parses arguments', () => {
     assert.deepEqual(parseArgs(['--config', 'x.json', '--yes', '--dry-run']), {
       config: 'x.json',

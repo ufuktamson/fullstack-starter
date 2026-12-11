@@ -98,6 +98,12 @@ explains it.
 
 <!-- @module auth:start -->
 
+The API, web and mobile projects have their own docs and run independently after setup.
+The web and mobile READMEs explain how to replace the demo screens and add languages.
+Before deployment set the web HTTPS origin and replace the development mobile identifier
+with identifiers you control. See the web app's deployment and mobile app's signing guides.
+Use \`npm run dev -- --verbose\` for full startup diagnostics.
+
 ## Sign-in across the stack
 
 The API owns the accounts. The web app keeps the session in an encrypted cookie, and the mobile

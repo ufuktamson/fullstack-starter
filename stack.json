@@ -4,17 +4,17 @@
     "api": {
       "starter": "nestjs-starter",
       "repository": "https://github.com/ufuktamson/nestjs-starter.git",
-      "commit": "b2774eeb91f5c8c0cc0337284f7bcdc30b7be7b2"
+      "commit": "ab1d625f688dcb5451b47e4c2ea22f69a25f93f0"
     },
     "web": {
       "starter": "nextjs-starter",
       "repository": "https://github.com/ufuktamson/nextjs-starter.git",
-      "commit": "6f8c071b34d57018dca52a59a3838b9ca47c2717"
+      "commit": "5d54b0cc6ecf2b293370812ff59773439df9559e"
     },
     "mobile": {
       "starter": "react-native-starter",
       "repository": "https://github.com/ufuktamson/react-native-starter.git",
-      "commit": "72d9a7f4dbe8b847d7680fe50ac7c9571fde5f46"
+      "commit": "8b8ee83d2e42d5a64b306b371ffe906a28d4cb86"
     }
   }
 }

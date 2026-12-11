@@ -1,5 +1,10 @@
 # Initialization
 
+Use `npm run init -- --plain` for numbered menus and unstyled output. Add
+`--verbose` for diagnostics. The review shows the code owner, profile and included features.
+The normal path uses development identities. Production addresses and identifiers are
+set through Advanced settings or the existing explicit config fields.
+
 `npm run init` turns this template into a project. Run it on a clean, committed tree. The
 interactive flow asks once for the shared answers; `--config <file> --yes` takes them from JSON;
 `--dry-run` validates inputs with each starter's own rules and initializer without changing
@@ -34,7 +39,7 @@ conflicting destination created during staging makes init stop and preserve the 
 | `displayName`          | 1–30 characters, valid for all three starters (no quotes or backslashes)            | Web site name, mobile name under the icon, API title (`<name> API` when it fits) |
 | `description`          | One sentence                                                                        | Every README and package.json                                                    |
 | `copyrightHolder`      | Required, never suggested: the legal owner                                          | Every LICENSE                                                                    |
-| `domain`               | A domain you control, e.g. `acme.com`                                               | Mobile app ID, e.g. `com.acme.acmefield`, the same on iOS and Android            |
+| `domain`               | Advanced or JSON config. Use a domain you control for release                       | Mobile app ID, e.g. `com.acme.acmefield`, the same on iOS and Android            |
 | `siteUrl`              | Public `https` origin; the web starter's placeholder by default                     | Web `SITE_URL` production default                                                |
 | `locales`              | `["en"]` or `["en", "tr"]`; both by default                                         | Web languages                                                                    |
 | `packageName`          | npm prefix; derived from `displayName` (create-tamson-app: the folder name)         | Root package; apps `<prefix>-api`, `-web`, `-mobile`; database and cookie names  |

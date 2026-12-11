@@ -7,6 +7,15 @@
 //   npm run init                                  interactive
 //   npm run init -- --config stack.json --yes     non-interactive (docs/initialization.md)
 //   npm run init -- --config stack.json --dry-run validate only; changes nothing
+import {
+  featureChoices,
+  finishSetup,
+  languageName,
+  progress,
+  projectSummary,
+  verbose,
+  welcome,
+} from './lib/onboarding.mjs';
 import { spawn } from 'node:child_process';
 import {
   existsSync,
@@ -52,8 +61,10 @@ import { readEnvValue } from './stack.mjs';
 const MARKER = '.starter-kit.json';
 const TOTAL = 6;
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const log = (message) => console.log(`[init] ${message}`);
-const step = (number, title) => console.log(`\n[init] Step ${number}/${TOTAL}: ${title}`);
+const log = (message) => {
+  if (verbose() || /^(Warning|Cancelled|Dry run)/.test(message)) console.log(message);
+};
+const step = (number, title) => progress(number, TOTAL, title);
 
 class StepError extends Error {
   constructor(stepNumber, message, output) {
@@ -142,39 +153,38 @@ async function loadLibraries(root) {
 const firstProblem = (problems) => problems[0];
 
 async function promptModules(prompter, manifest) {
-  const names = Object.keys(manifest.modules);
-  const titles = (list) => list.map((name) => manifest.modules[name].title).join(', ');
   const recommended = profileModules(manifest, 'recommended');
-  const others = names.filter((name) => !recommended.includes(name));
   const profile = await prompter.select('Which features do you want?', [
     {
       value: 'recommended',
       label: 'Recommended',
-      description: `${titles(recommended)}. A good start for most products.`,
+      description:
+        'Start with a practical set of features for most projects. Review your choices before creating it.',
     },
-    { value: 'full', label: 'Full', description: `Everything, adding ${titles(others)}.` },
+    {
+      value: 'full',
+      label: 'Full',
+      description:
+        'Try every optional feature, including the ones you can leave out of a smaller project.',
+    },
     {
       value: 'minimal',
       label: 'Minimal',
       description:
         'No optional features: the web and mobile apps and the API with its database, no sign-in.',
     },
-    { value: 'custom', label: 'Custom', description: 'Choose each feature yourself.' },
+    {
+      value: 'custom',
+      label: 'Custom',
+      description: 'Read what each feature does and pick only what you need.',
+    },
   ]);
   if (profile !== 'custom') return profileModules(manifest, profile);
-  return prompter.multiSelect(
-    'Choose the features to keep',
-    names.map((name) => ({
-      value: name,
-      label: manifest.modules[name].title,
-      description: manifest.modules[name].description,
-    })),
-    {
-      initial: recommended,
-      toggle: (kept, name, on) => toggleModule(manifest, kept, name, on),
-      validate: (kept) => moduleSelectionProblems(manifest, kept)[0],
-    },
-  );
+  return prompter.multiSelect('Choose the features to keep', featureChoices(manifest), {
+    initial: recommended,
+    toggle: (kept, name, on) => toggleModule(manifest, kept, name, on),
+    validate: (kept) => moduleSelectionProblems(manifest, kept)[0],
+  });
 }
 
 export async function promptInputs(prompter, manifest, libs) {
@@ -198,58 +208,42 @@ export async function promptInputs(prompter, manifest, libs) {
     hint: 'Used in the README files and package.json files.',
     validate: (value) => (value ? undefined : 'A description is required'),
   });
-  const copyrightHolder = await prompter.text('Copyright holder', {
+  const copyrightHolder = await prompter.text('Who owns this code?', {
     hint:
-      "Who owns this code: your full name, or your company's legal name. It goes into every MIT " +
-      'LICENSE as "Copyright (c) <year> <holder>". Ask your employer or client if unsure.',
+      'Enter the person or organization that owns this code, for example Maya Chen or Acme Ltd. ' +
+      'This name goes in the MIT license. Check with your employer or client if you are unsure.',
     validate: (value) => (value ? undefined : 'Enter the owner as it should appear in LICENSE'),
-  });
-  const siteUrl = await prompter.text('Public web address', {
-    initial: libs.webSiteUrl,
-    hint:
-      'Where people will open the web app in production, e.g. https://app.acme.com (no path). ' +
-      `Not known yet? Keep ${libs.webSiteUrl}: development uses http://localhost:3000, and ` +
-      'production refuses to start until SITE_URL is set.',
-    validate: (value) => firstProblem(web.validateSiteUrl(value)),
-  });
-  const slug = mobile.toSlug(displayName);
-  const domain = await prompter.text("Your organization's domain", {
-    hint:
-      'App stores identify the mobile app by this domain reversed, e.g. acme.com gives ' +
-      `com.acme.${slug.replaceAll('-', '')}. Use a domain you or your company control; the ` +
-      'identifier cannot change once the app is published. No domain? One you own, such as ' +
-      'your-name.github.io, works too.',
-    validate: (value) => {
-      const id = mobile.toAppId(value, slug);
-      if (!id) return 'Enter a domain such as acme.com';
-      return firstProblem(mobile.validateAppId(id, 'The resulting identifier'));
-    },
   });
   const modules = await promptModules(prompter, manifest);
   const locales = await prompter.select('Web app languages', [
     {
       value: ['en', 'tr'],
-      label: 'English and Turkish',
-      description: 'Shows how a second language works (Turkish under /tr); add your own later.',
+      label: 'English + Turkish example',
+      description: 'English is the default. Turkish under /tr shows how to add another language.',
     },
-    { value: ['en'], label: 'English only', description: 'The Turkish example is removed.' },
+    {
+      value: ['en'],
+      label: 'English only',
+      description: 'Keep just English. You can add translations later.',
+    },
   ]);
 
-  const inputs = { displayName, description, copyrightHolder, siteUrl, domain, locales, modules };
+  const inputs = {
+    displayName,
+    description,
+    copyrightHolder,
+    domain: 'example.com',
+    locales,
+    modules,
+  };
   const selection = appModules(manifest, modules, libs.manifests);
   const configs = appConfigs(inputs, selection, libs);
-  const names = [configs.api.packageName, configs.web.packageName, configs.mobile.packageName];
-  prompter.note(
-    `Technical settings: npm packages ${names.map((n) => `"${n ?? '(enter one)'}"`).join(', ')}; ` +
-      `database "${configs.api.databaseName}"; cookie prefix "${configs.web.cookiePrefix}"; ` +
-      `mobile app ID ${configs.mobile.iosBundleIdentifier}, URL scheme ${configs.mobile.scheme}.`,
-  );
   const ready = stackProblems(inputs, configs, manifest, libs).problems.length === 0;
   const review = !ready
     ? true
-    : await prompter.select('Technical settings', [
-        { value: false, label: 'Use these suggestions', description: 'Recommended.' },
-        { value: true, label: 'Review and change them' },
+    : await prompter.select('Advanced settings', [
+        { value: false, label: 'Use development defaults', description: 'Recommended.' },
+        { value: true, label: 'Edit advanced settings' },
       ]);
   if (!review) return inputs;
   inputs.packageName = await prompter.text('npm package name prefix', {
@@ -270,10 +264,24 @@ export async function promptInputs(prompter, manifest, libs) {
       validate: (value) => firstProblem(web.validateCookiePrefix(value)),
     }),
   };
+  inputs.siteUrl = await prompter.text('Production web address', {
+    initial: libs.webSiteUrl,
+    hint: 'Use your HTTPS origin before deploying. The placeholder is for local setup.',
+    validate: (value) => firstProblem(web.validateSiteUrl(value)),
+  });
+  inputs.domain = await prompter.text('Organization domain (optional)', {
+    initial: 'example.com',
+    hint: 'Used to suggest your mobile ID. Choose a domain you control before shipping.',
+    validate: (value) =>
+      mobile.toAppId(value, mobile.toSlug(displayName))
+        ? undefined
+        : 'Enter a domain such as acme.com',
+  });
+  const suggestedId = mobile.toAppId(inputs.domain, mobile.toSlug(displayName));
   const appId = await prompter.text(
     'Mobile app ID (iOS bundle identifier and Android application ID)',
     {
-      initial: configs.mobile.iosBundleIdentifier,
+      initial: suggestedId,
       validate: (value) => firstProblem(mobile.validateAppId(value, 'The app ID')),
     },
   );
@@ -284,14 +292,34 @@ export async function promptInputs(prompter, manifest, libs) {
 // --- Running the starters' initializers ---------------------------------------------------------
 
 /** Put npm and its descendants in their own process group so cancellation reaches all of them. */
-async function runNpm(cwd, args, { signal, scratch, label = `npm ${args[0]}`, onLine = () => {} }) {
+async function runNpm(
+  cwd,
+  args,
+  {
+    signal,
+    scratch,
+    label = `npm ${args[0]}`,
+    onLine = (line) => {
+      if (verbose() || /\bwarn(?:ing)?\b/i.test(line)) console.log(line);
+    },
+    nestedApp = false,
+  },
+) {
   signal.throwIfAborted();
   const grouped = process.platform !== 'win32';
+  const { FORCE_COLOR: _forceColor, ...env } = process.env;
   const child = spawn(npmCommand, args, {
     cwd,
     detached: grouped,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, FORCE_COLOR: '0', TMPDIR: scratch, TMP: scratch, TEMP: scratch },
+    env: {
+      ...env,
+      NO_COLOR: '1',
+      TMPDIR: scratch,
+      TMP: scratch,
+      TEMP: scratch,
+      ...(nestedApp ? { TAMSON_INIT_NESTED: '1' } : {}),
+    },
   });
   const lines = [];
   for (const stream of [child.stdout, child.stderr]) {
@@ -352,10 +380,12 @@ async function runNpm(cwd, args, { signal, scratch, label = `npm ${args[0]}`, on
 function runAppInit(app, cwd, args, commandOptions) {
   return runNpm(cwd, ['run', '--silent', 'init', '--', ...args], {
     ...commandOptions,
+    nestedApp: true,
     label: `${app}: its initializer failed`,
     onLine(line) {
       const progress = /^\[init\] (Step \d+\/\d+: .*)$/.exec(line);
-      if (progress) console.log(`  ${app.padEnd(6)} ${progress[1]}`);
+      if (verbose() && progress) console.log('  ' + app.padEnd(6) + ' ' + progress[1]);
+      else if (verbose() || /\bwarn(?:ing)?\b/i.test(line)) console.log('  ' + app + ': ' + line);
     },
   });
 }
@@ -562,20 +592,23 @@ function nextSteps(kept, apiPort) {
       ? ['  npm run test:integration   # web and mobile sign-in against this API (Docker)']
       : []),
     '',
-    'Commit the changes ("git status" lists them); create-tamson-app commits them for you.',
   ].join('\n');
 }
 
 // --- Main ---------------------------------------------------------------------------------------
 
 export async function main(argv = process.argv.slice(2), { cwd = process.cwd() } = {}) {
-  const args = parseArgs(argv);
+  const args = parseArgs(argv.filter((arg) => arg !== '--verbose' && arg !== '--plain'));
+  if (argv.includes('--plain')) process.env.TAMSON_PLAIN = '1';
+  if (argv.includes('--verbose')) process.env.TAMSON_VERBOSE = '1';
   if (args.help) {
-    console.log('Usage: npm run init [-- --config <file>] [--yes] [--dry-run]');
+    console.log(
+      'Usage: npm run init [-- --config <file>] [--yes] [--dry-run] [--verbose] [--plain]',
+    );
     return 0;
   }
+  welcome();
   const root = run('git', ['rev-parse', '--show-toplevel'], { cwd }).trim();
-  const started = Date.now();
   let staging;
   let scratch;
   let prompter;
@@ -673,16 +706,18 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     }
     for (const warning of checked.warnings) log(`Warning: ${warning}`);
     const profile = deriveProfile(manifest, kept);
-    const titles = (names) =>
-      names.map((name) => manifest.modules[name].title).join(', ') || 'none';
-    const removed = Object.keys(manifest.modules).filter((name) => !kept.includes(name));
-    console.log(`
-[init] Plan
-  Project      ${inputs.displayName}
-  Apps         API ${configs.api.packageName} (database ${configs.api.databaseName}), web ${configs.web.packageName}, mobile ${configs.mobile.packageName} (${configs.mobile.iosBundleIdentifier})
-  Features     ${titles(kept)} (${profile} profile)
-  Left out     ${titles(removed)}
-  Per app      api [${selection.api.join(', ')}]; web [${selection.web.join(', ')}]; mobile [${selection.mobile.join(', ')}]`);
+    console.log(
+      projectSummary({
+        ...inputs,
+        profile,
+        features: kept.map((name) => manifest.modules[name].title),
+        extras: [
+          'Apps: API, web, and mobile',
+          'Web languages: ' + configs.web.locales.map(languageName).join(', '),
+          'Services: PostgreSQL' + (kept.includes('redis') ? ' and Redis' : ''),
+        ],
+      }),
+    );
 
     if (args.dryRun) {
       step(3, "Check each app's inputs with its own initializer (dry run)");
@@ -754,10 +789,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
     signal.throwIfAborted();
     applyProject(root, project, head, staging);
     log(`Root checks passed; the API listens on port ${apiPort} locally.`);
-    const seconds = Math.round((Date.now() - started) / 1000);
-    console.log(`
-[init] Done in ${seconds} s: ${inputs.displayName} (${profile} profile).
-${nextSteps(kept, apiPort)}`);
+    finishSetup(inputs.displayName, profile, nextSteps(kept, apiPort));
     return 0;
   } catch (error) {
     if (signal.aborted) {

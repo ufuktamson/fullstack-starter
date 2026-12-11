@@ -11,6 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { styleText } from 'node:util';
 
@@ -196,17 +197,67 @@ export async function setup(root, { platformChecks = true, webEnv } = {}) {
   return 0;
 }
 
+const verbose = () => process.env.TAMSON_VERBOSE === '1' || process.argv.includes('--verbose');
+
 function prefixed(name, color, child) {
   const label = styleText(color, name.padEnd(4), { stream: process.stdout });
   for (const stream of [child.stdout, child.stderr]) {
     let pending = '';
+    let omitContext = false;
+    const show = (line) => {
+      if (!verbose() && stream === child.stdout) {
+        if (/\bINFO\b.*dependencies initialized\s*$/.test(line)) {
+          omitContext = true;
+          return;
+        }
+        if (omitContext && /^\s+context:\s*"InstanceLoader"/.test(line)) return;
+        omitContext = false;
+        if (!line.trim()) return;
+      }
+      process.stdout.write(`${label} | ${line}\n`);
+    };
     stream.on('data', (chunk) => {
       pending += chunk.toString();
       const lines = pending.split('\n');
       pending = lines.pop();
-      for (const line of lines) process.stdout.write(`${label} │ ${line}\n`);
+      for (const line of lines) show(line);
+    });
+    stream.on('end', () => {
+      if (pending) show(pending);
     });
   }
+}
+
+function setupStep(cwd, command, args) {
+  if (verbose()) return runIn(cwd, command, args);
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
+  const diagnostics = [result.stdout, result.stderr, result.error?.message]
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+  if (result.status !== 0 && diagnostics) console.error(diagnostics);
+  else
+    for (const line of diagnostics.split('\n')) {
+      if (/\bwarn(?:ing)?\b/i.test(line)) console.error(line);
+    }
+  return result.status ?? 1;
+}
+
+export async function waitForReadiness(url, signal) {
+  while (!signal.aborted) {
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+      });
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof TypeError) && error.name !== 'TimeoutError') throw error;
+    }
+    await setTimeout(400, undefined, { signal });
+  }
+  signal.throwIfAborted();
 }
 
 export async function dev(root) {
@@ -226,63 +277,120 @@ export async function dev(root) {
     readText(path.join(api, '.env')),
   );
   console.log(`\nStarting ${services.join(' and ')} in Docker…`);
-  if (runIn(api, 'docker', ['compose', 'up', '--detach', '--wait', ...services]) !== 0) {
+  if (setupStep(api, 'docker', ['compose', 'up', '--detach', '--wait', ...services]) !== 0) {
     fail('Docker Compose could not start the services; its output above names the cause.');
     return 1;
   }
+  ok(`${services.join(' and ')} ready`);
   console.log('\nApplying database migrations…');
-  if (runIn(api, npm, ['run', '--silent', 'db:migrate']) !== 0) {
+  if (setupStep(api, npm, ['run', '--silent', 'db:migrate']) !== 0) {
     fail('Migrations failed; the output above names the cause.');
     return 1;
   }
 
   const apiPort = readEnvValue(readFileSync(path.join(api, '.env'), 'utf8'), 'PORT');
-  console.log(
-    `\nAPI http://127.0.0.1:${apiPort}/docs · web http://localhost:${webEnv.PORT}` +
-      ' · mobile: "npm run ios" or "npm run android" in a second terminal · Ctrl+C stops both',
-  );
+  const apiUrl = `http://127.0.0.1:${apiPort}`;
+  const webUrl = `http://localhost:${webEnv.PORT}`;
+  const { PORT: _webPort, ...apiEnv } = process.env;
+  console.log('\nStarting the API and web app…');
+  const grouped = process.platform !== 'win32';
   const children = [
     [
       'api',
       'cyan',
-      spawn(npm, ['run', 'start:dev'], { cwd: api, stdio: ['ignore', 'pipe', 'pipe'] }),
+      spawn(npm, ['run', '--silent', 'start:dev'], {
+        cwd: api,
+        env: apiEnv,
+        detached: grouped,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
     ],
     [
       'web',
       'magenta',
-      spawn(npm, ['run', 'dev'], {
+      spawn(npm, ['run', '--silent', 'dev'], {
         cwd: appDir(root, 'web'),
         env: webEnv,
+        detached: grouped,
         stdio: ['ignore', 'pipe', 'pipe'],
       }),
     ],
   ];
   let stopping = false;
+  let failed = false;
+  const readiness = new AbortController();
+  const send = (signal) => {
+    for (const [, , child] of children) {
+      if (!child.pid) continue;
+      try {
+        if (grouped) process.kill(-child.pid, signal);
+        else if (child.exitCode === null) child.kill(signal);
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+      }
+    }
+  };
+  let killTimer;
   const stop = () => {
+    if (stopping) return;
     stopping = true;
-    for (const [, , child] of children) if (child.exitCode === null) child.kill('SIGTERM');
+    readiness.abort();
+    send('SIGTERM');
+    killTimer = globalThis.setTimeout(() => send('SIGKILL'), 5000).unref();
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
-  const results = await Promise.all(
+  const closed = Promise.all(
     children.map(
       ([name, color, child]) =>
         new Promise((resolve) => {
           prefixed(name, color, child);
+          child.on('error', (error) => {
+            failed = true;
+            fail(`${name}: ${error.message}`);
+            stop();
+          });
           child.on('close', (code, signal) => {
             if (!stopping) {
+              failed = true;
               fail(
                 `${name} stopped (${signal ?? `exit code ${code}`}); stopping the other process.`,
               );
               stop();
             }
-            resolve(stopping && signal ? 0 : (code ?? 0));
+            resolve();
           });
         }),
     ),
   );
+  const signal = AbortSignal.any([readiness.signal, AbortSignal.timeout(120_000)]);
+  try {
+    await Promise.all([
+      waitForReadiness(`${apiUrl}/health/ready`, signal),
+      waitForReadiness(`${webUrl}/api/health`, signal),
+    ]);
+    if (!stopping) {
+      console.log(
+        `\nStack ready\n  Web         ${webUrl}\n  API         ${apiUrl}\n  Swagger     ${apiUrl}/docs`,
+      );
+      console.log('  Mobile      npm run ios or npm run android (in another terminal)');
+      console.log('  Ctrl+C stops the app servers. npm run services:stop stops Docker.');
+    }
+  } catch (error) {
+    if (!stopping) {
+      failed = true;
+      fail(
+        `The stack did not become ready: ${error.message}. Check the app logs or rerun with --verbose.`,
+      );
+      stop();
+    }
+  }
+  await closed;
+  clearTimeout(killTimer);
+  process.off('SIGINT', stop);
+  process.off('SIGTERM', stop);
   console.log('\nStopped. The Docker services keep running; "npm run services:stop" stops them.');
-  return results.some((code) => code !== 0) ? 1 : 0;
+  return failed ? 1 : 0;
 }
 
 export function stopServices(root) {
