@@ -4,7 +4,8 @@
 
 A NestJS API, a Next.js web app and a React Native mobile app in one repository. They share one
 sign-in contract, and their ports, secrets and API addresses are set up for you. Part of the
-Tamson Starter Kits; MIT licensed.
+[Tamson Starter Kits](https://ufuktamson.github.io/tamson-starter-kits/); MIT licensed. The [Full-Stack Starter guide](https://ufuktamson.github.io/tamson-starter-kits/docs/fullstack.html)
+explains how the apps fit together.
 
 This template does not copy the three starters. `stack.json` pins one commit of each, and
 `npm run init` fetches those commits into `apps/`. It then runs each starter's own initializer
