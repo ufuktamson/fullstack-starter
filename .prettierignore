@@ -1,0 +1,4 @@
+# Each app formats its own files with its own configuration.
+apps/
+node_modules/
+package-lock.json

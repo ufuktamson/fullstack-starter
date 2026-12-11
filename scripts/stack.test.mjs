@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  CLIENTS,
+  composeServices,
+  contractProblems,
+  needsAlignment,
+  readEnvValue,
+  setEnvValue,
+} from './stack.mjs';
+
+describe('client API addresses', () => {
+  it('follows the API port for local addresses only', () => {
+    const wanted = CLIENTS.web.url(4001);
+    assert.equal(wanted, 'http://127.0.0.1:4001');
+    assert.equal(CLIENTS.mobile.url(4001), 'http://localhost:4001');
+    assert.equal(needsAlignment('http://127.0.0.1:4000', wanted), true);
+    assert.equal(needsAlignment('http://localhost:4000', CLIENTS.mobile.url(4001)), true);
+    assert.equal(needsAlignment(wanted, wanted), false);
+    assert.equal(needsAlignment('http://127.0.0.1:4010', wanted), false, 'the auth stub stays');
+    assert.equal(needsAlignment('https://api.acme.com', wanted), false, 'a remote API stays');
+    assert.equal(needsAlignment(undefined, wanted), false);
+  });
+
+  it('reads and replaces one env value, keeping the rest', () => {
+    const text = '# comment\nAUTH_API_URL=http://127.0.0.1:4000\nSESSION_SECRET=abc\n';
+    assert.equal(readEnvValue(text, 'AUTH_API_URL'), 'http://127.0.0.1:4000');
+    assert.equal(readEnvValue('PORT="4002"\n', 'PORT'), '4002');
+    assert.equal(readEnvValue(text, 'PORT'), undefined);
+    assert.equal(
+      setEnvValue(text, 'AUTH_API_URL', 'http://127.0.0.1:4001'),
+      '# comment\nAUTH_API_URL=http://127.0.0.1:4001\nSESSION_SECRET=abc\n',
+    );
+  });
+});
+
+describe('Docker services', () => {
+  const compose = 'services:\n  postgres:\n    image: postgres\n  redis:\n    profiles: [redis]\n';
+  it('starts Redis only when the API uses it', () => {
+    assert.deepEqual(composeServices(compose, 'COMPOSE_PROFILES=redis\n'), ['postgres', 'redis']);
+    assert.deepEqual(composeServices(compose, 'PORT=4000\n'), ['postgres']);
+    assert.deepEqual(composeServices('services:\n  postgres:\n', 'COMPOSE_PROFILES=redis'), [
+      'postgres',
+    ]);
+  });
+});
+
+describe('shared auth contract', () => {
+  it('passes identical copies and projects without sign-in', () => {
+    const same = { api: '{"a":1}', web: '{"a":1}', mobile: '{"a":1}' };
+    assert.deepEqual(contractProblems(same).problems, []);
+    assert.match(contractProblems(same).digest, /^[0-9a-f]{64}$/);
+    assert.deepEqual(contractProblems({ api: undefined, web: undefined, mobile: undefined }), {
+      problems: [],
+      digest: undefined,
+    });
+  });
+
+  it('names a client whose copy differs, and sign-in missing from an app', () => {
+    const { problems } = contractProblems({ api: '{"a":1}', web: '{"a":2}', mobile: '{"a":1}' });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /^apps\/web\/contracts\/openapi.json differs/);
+    assert.deepEqual(contractProblems({ api: '{}', web: undefined, mobile: '{}' }).problems, [
+      'The auth contract is missing in web; sign-in must be in every app',
+    ]);
+  });
+});

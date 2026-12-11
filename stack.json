@@ -1,0 +1,20 @@
+{
+  "$comment": "The starter commits this version composes. Change a pin only together with a verified generation (docs/verification.md).",
+  "apps": {
+    "api": {
+      "starter": "nestjs-starter",
+      "repository": "https://github.com/ufuktamson/nestjs-starter.git",
+      "commit": "b2774eeb91f5c8c0cc0337284f7bcdc30b7be7b2"
+    },
+    "web": {
+      "starter": "nextjs-starter",
+      "repository": "https://github.com/ufuktamson/nextjs-starter.git",
+      "commit": "3171e21d86af6c70a0812aef0e980cf83740700b"
+    },
+    "mobile": {
+      "starter": "react-native-starter",
+      "repository": "https://github.com/ufuktamson/react-native-starter.git",
+      "commit": "72d9a7f4dbe8b847d7680fe50ac7c9571fde5f46"
+    }
+  }
+}

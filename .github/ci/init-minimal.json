@@ -1,0 +1,8 @@
+{
+  "displayName": "Açık Saha",
+  "description": "A minimal stack with every optional module removed.",
+  "copyrightHolder": "Açık Saha CI",
+  "domain": "acik-saha.example.org",
+  "locales": ["en"],
+  "modules": []
+}

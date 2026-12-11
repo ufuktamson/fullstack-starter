@@ -1,0 +1,75 @@
+{
+  "starter": "fullstack-starter",
+  "standardsVersion": "2026-12-baseline",
+  "markers": {
+    "module": "Lines tagged `@module <name>` and blocks between `@module <name>:start` and `@module <name>:end` in root files belong to that stack module; each app's files follow its own starter's markers",
+    "setup": "Blocks between `@setup:start` and `@setup:end` are removed after initialization"
+  },
+  "modules": {
+    "auth": {
+      "title": "Sign-in",
+      "description": "Accounts and email and password sign-in in the API, with sign-up and sign-in in the web and mobile apps, all on the shared auth contract.",
+      "recommended": true,
+      "apps": { "api": ["users", "auth"], "web": ["auth"], "mobile": ["auth"] }
+    },
+    "rbac": {
+      "title": "Roles and admin",
+      "description": "Admin and user roles in the API, with admin endpoints to list users, assign roles and deactivate accounts. Needs Sign-in.",
+      "recommended": true,
+      "dependsOn": ["auth"],
+      "apps": { "api": ["rbac"] }
+    },
+    "redis": {
+      "title": "Redis cache",
+      "description": "Redis (in Docker) for API caching and rate limits shared between API instances.",
+      "recommended": false,
+      "apps": { "api": ["redis"] }
+    },
+    "queue": {
+      "title": "Background jobs",
+      "description": "A BullMQ queue and worker in the API for slow work, with an example report job. Needs Redis cache.",
+      "recommended": false,
+      "dependsOn": ["redis"],
+      "apps": { "api": ["queue"] }
+    },
+    "telemetry": {
+      "title": "Tracing",
+      "description": "OpenTelemetry traces in the API and the web app; off until you set an endpoint, so it costs nothing.",
+      "recommended": true,
+      "apps": { "api": ["telemetry"], "web": ["telemetry"] }
+    },
+    "query": {
+      "title": "Live data (web)",
+      "description": "TanStack Query in the web app for data that refreshes in the browser; includes a live service-status widget.",
+      "recommended": true,
+      "apps": { "web": ["query"] }
+    },
+    "state": {
+      "title": "Shared client state (web)",
+      "description": "Zustand in the web app for state shared between pages, such as dismissible tips.",
+      "recommended": true,
+      "apps": { "web": ["state"] }
+    },
+    "uploads": {
+      "title": "File uploads (web)",
+      "description": "File upload with a progress bar to a web Route Handler that checks origin, size and type.",
+      "recommended": false,
+      "apps": { "web": ["uploads"] }
+    }
+  },
+  "setupOnly": {
+    "paths": [
+      "scripts/init-project.mjs",
+      "scripts/init-project.test.mjs",
+      "scripts/check-module-matrix.mjs",
+      "scripts/lib",
+      "starter.modules.json",
+      "stack.json",
+      "docs/initialization.md",
+      "docs/verification.md",
+      ".github/FUNDING.yml",
+      ".github/ci"
+    ],
+    "scripts": ["init", "check:modules"]
+  }
+}

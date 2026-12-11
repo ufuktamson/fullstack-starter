@@ -1,0 +1,8 @@
+{
+  "displayName": "Orbit Field",
+  "description": "Field service for Orbit: a web app, a mobile app and their API.",
+  "copyrightHolder": "Orbit Field CI",
+  "domain": "orbit-field.example.org",
+  "siteUrl": "https://field.orbit.example.org",
+  "modules": ["auth", "rbac", "telemetry", "query", "state"]
+}

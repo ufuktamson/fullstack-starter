@@ -1,0 +1,150 @@
+# Tamson Full-stack Starter
+
+<!-- @setup:start -->
+
+A NestJS API, a Next.js web app and a React Native mobile app in one repository. They share one
+sign-in contract, and their ports, secrets and API addresses are set up for you. Part of the
+Tamson Starter Kits; MIT licensed.
+
+This template does not copy the three starters. `stack.json` pins one commit of each, and
+`npm run init` fetches those commits into `apps/`. It then runs each starter's own initializer
+with answers derived from one set of questions. The result is an ordinary repository that you
+own: no submodules, no upstream link and no shared packages.
+
+### Create a project
+
+With [create-tamson-app](https://github.com/ufuktamson/create-tamson-app) (not on npm yet; its README
+explains running it from a clone):
+
+```sh
+npx create-tamson-app --starter fullstack my-stack          # asks the questions
+npx create-tamson-app --starter fullstack my-stack --profile recommended \
+  --set displayName="Acme Field" --set copyrightHolder="Acme Ltd" --set domain=acme.com
+```
+
+Or by hand, from a copy of this repository:
+
+```sh
+nvm install && nvm use     # Node.js 26.15 or later 26.x
+npm run init               # interactive; or: npm run init -- --config stack-inputs.json --yes
+```
+
+Generation takes about four minutes: each app installs its dependencies and passes its own
+gates before anything is applied. If a step fails, `apps/` is removed and the root files are
+restored. Inputs, profiles and advanced settings: [docs/initialization.md](docs/initialization.md).
+How it works: [docs/architecture.md](docs/architecture.md).
+
+**Private preview:** the starter repositories are private and the pinned commits are not
+published yet. Point the initializer at local clones with
+`TAMSON_STARTERS_SOURCE=/path/to/folder-with-the-three-starters`.
+
+<!-- @setup:end -->
+
+## What is inside
+
+| Folder        | App                                                                       | Created from           |
+| ------------- | ------------------------------------------------------------------------- | ---------------------- |
+| `apps/api`    | REST API with OpenAPI docs, on PostgreSQL in Docker                       | `nestjs-starter`       |
+| `apps/web`    | Web app with the Next.js App Router, ready to self-host                   | `nextjs-starter`       |
+| `apps/mobile` | iOS and Android app (Expo modules, bare React Native, native directories) | `react-native-starter` |
+
+Each app is a complete project with its own README, `AGENTS.md`, scripts, tests and lockfile.
+The root only coordinates them. `.starter-kit.json` records the starter commits.
+
+## Requirements
+
+| For                         | You need                                                            |
+| --------------------------- | ------------------------------------------------------------------- |
+| Everything                  | Node.js 26.15 or later 26.x (`.nvmrc`), npm 11, Git                 |
+| The API (`npm run dev`)     | Docker with Compose v2, running                                     |
+| iOS (`npm run ios`)         | macOS, Xcode with an iOS simulator, CocoaPods 1.16 or later         |
+| Android (`npm run android`) | JDK 17, the Android SDK with an emulator image (`ANDROID_HOME` set) |
+
+Each command checks its own prerequisites first and names the fix.
+
+## Quick start
+
+```sh
+nvm install && nvm use   # Node.js from .nvmrc (or fnm use / volta)
+npm run setup            # done once already if the project was just created
+npm run dev              # PostgreSQL in Docker, migrations, then the API and the web app
+npm run ios              # in a second terminal: the iOS simulator
+npm run android          # or the Android emulator
+```
+
+`npm run setup` installs missing app dependencies. It creates each app's local env file (never
+committed) with generated secrets and free ports, and points the web and mobile apps at the API.
+It never overwrites an env file. It only moves a client's local API address when the API's port
+changed.
+
+| Service                | Address                                                                   |
+| ---------------------- | ------------------------------------------------------------------------- |
+| Web app                | <http://localhost:3000> (the next free port when 3000 is taken)           |
+| API and its docs       | <http://127.0.0.1:4000/docs> (setup picks the next free port; it says so) |
+| PostgreSQL             | `127.0.0.1:5432` in Docker (or the next free port)                        |
+| iOS simulator → API    | `http://localhost:4000`                                                   |
+| Android emulator → API | `http://10.0.2.2:4000`, translated by the app from `localhost`            |
+
+On a physical phone, use your computer's network address instead. The mobile app's README
+explains it.
+
+<!-- @module auth:start -->
+
+## Sign-in across the stack
+
+The API owns the accounts. The web app keeps the session in an encrypted cookie, and the mobile
+app keeps the refresh token in the device's secure storage. Both implement the shared reference
+auth contract. Each app vendors it unchanged: `apps/api/contracts/reference-auth-api.json`,
+`apps/web/contracts/openapi.json` and `apps/mobile/contracts/openapi.json`.
+
+- `npm run check:contract` checks that the three copies are identical. `npm run validate` runs it.
+- `npm run test:integration` starts this API in Docker with throwaway secrets. It runs the web
+  app's browser journeys and the mobile app's auth client against it, and they share accounts.
+  `PLAYWRIGHT_CHANNEL=chrome` uses your installed Chrome. Otherwise run
+  `npx playwright install chromium` in `apps/web` first.
+
+A contract change starts in the API: change it, copy the contract to both clients, adapt them,
+then run `npm run validate`.
+
+<!-- @module auth:end -->
+
+## Commands
+
+| Command                   | Does                                                                      |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `npm run setup`           | Dependencies, local env files, coordinated ports and API addresses        |
+| `npm run dev`             | Docker services, migrations, the API and the web app with prefixed output |
+| `npm run services:stop`   | Stops the API's Docker services (data is kept)                            |
+| `npm run ios` / `android` | Builds and runs the mobile app (`apps/mobile`)                            |
+| `npm run check:contract`  | The clients' auth contract matches the API's                              |
+| `npm run validate`        | Root checks, then every app's `npm run validate`                          |
+
+Inside an app folder, that app's own commands work as described in its README.
+
+## Troubleshooting
+
+- **"Node.js 26.15 … is required":** run `nvm install && nvm use` (or `fnm use`, or Volta) in
+  this folder, then run the command again.
+- **"Docker is not running":** start Docker Desktop or another Docker engine. `npm run dev`
+  starts PostgreSQL itself.
+- **A port is in use:** setup and `npm run dev` pick the next free port and say which one. To
+  find the other process: `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+- **The API moved to another port:** run `npm run setup` again; it points both clients at it.
+  Then restart `npm run dev` and Metro.
+- **The Android emulator cannot reach the API:** keep `localhost` in `apps/mobile/.env`; the app
+  uses `10.0.2.2` on the emulator. Check `npm run dev` shows the API running.
+- **iOS build fails before compiling:** `npm run ios` checks Xcode and CocoaPods and names the
+  fix. It runs `pod install` itself.
+- **Start over locally:** `npm run services:stop`, then delete an app's env file and run
+  `npm run setup`. That generates new secrets, and the API database keeps its old password, so
+  also run `docker compose down --volumes` in `apps/api`. This deletes the local data.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` checks the root. Each app's own workflows were moved to
+`.github/workflows/` (`api-ci.yml`, `web-ci.yml`, `mobile-ci.yml`, `mobile.yml`). They run in
+the app's folder and only for changes to it.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,282 @@
+// End-to-end tests of the full-stack initializer with fixture starters. Each fixture starter has
+// the files the initializer reads (manifest, input rules, prompt helper, API setup) and an
+// `npm run init` that records the config it receives. The real starters are exercised by the
+// generations recorded in docs/verification.md.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { parseArgs, readEnvValue } from './init-project.mjs';
+
+const template = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const git = (cwd, ...args) => {
+  const result = spawnSync(
+    'git',
+    [
+      '-c',
+      'user.name=test',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      ...args,
+    ],
+    { cwd, encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+};
+
+const LIB = {
+  api: `
+export const toPackageName = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+export const toDatabaseName = (n) => n.replaceAll('-', '_');
+export const validateDisplayName = (v) => (v ? [] : ['displayName is required']);
+export const validatePackageName = () => [];
+export const validateDatabaseName = () => [];
+export const deriveInputs = (i) => ({ ...i });
+export const validateInputs = (i) => ({ problems: i.copyrightHolder ? [] : ['copyrightHolder is required'], warnings: [] });
+`,
+  web: `
+export const toCookiePrefix = (n) => n;
+export const validateDisplayName = () => [];
+export const validateSiteUrl = () => [];
+export const validateCookiePrefix = () => [];
+export const deriveInputs = (i) => ({ ...i, locales: i.locales ?? ['en', 'tr'] });
+export const validateInputs = (i) => ({ problems: i.copyrightHolder ? [] : ['copyrightHolder is required'], warnings: [] });
+`,
+  mobile: `
+export const toSlug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+export const toAppId = (d, s) => d.split('.').reverse().join('.') + '.' + s.replaceAll('-', '');
+export const validateAppId = () => [];
+export const validateDisplayName = () => [];
+export const deriveInputs = (i) => ({ ...i, scheme: 'acmefield' });
+export const validateInputs = (i) => ({ problems: i.copyrightHolder ? [] : ['copyrightHolder is required'], warnings: [] });
+`,
+};
+
+// Records the config, fails on request, and writes what a real initializer leaves behind.
+const INIT = `
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+const app = process.env.FIXTURE_APP_NAME ?? JSON.parse(readFileSync('package.json', 'utf8')).name;
+const args = process.argv.slice(2);
+const config = JSON.parse(readFileSync(args[args.indexOf('--config') + 1], 'utf8'));
+console.log('[init] Step 1/8: Validate inputs and prerequisites');
+if (execFileSync('git', ['status', '--porcelain']).toString() !== '') process.exit(3);
+if (process.env.FIXTURE_FAIL === app) { console.error('fixture failure in ' + app); process.exit(1); }
+if (args.includes('--dry-run')) process.exit(0);
+writeFileSync('received.json', JSON.stringify(config));
+if (app === 'api') writeFileSync('.env', 'PORT=4005\\n');
+writeFileSync('.starter-kit.json', '{}');
+`;
+
+function fixtureStarter(directory, app, modules) {
+  mkdirSync(path.join(directory, 'scripts/lib'), { recursive: true });
+  mkdirSync(path.join(directory, '.github/workflows'), { recursive: true });
+  const files = {
+    'package.json': JSON.stringify({
+      name: app,
+      type: 'module',
+      scripts: { init: 'node init.mjs' },
+    }),
+    'init.mjs': INIT,
+    '.gitignore': '.env\nreceived.json\n',
+    'starter.modules.json': JSON.stringify({ starter: `${app}-starter`, modules }),
+    'renovate.json': JSON.stringify({ packageRules: [{ groupName: app }] }),
+    '.github/workflows/ci.yml':
+      'name: ci\non:\n  pull_request:\nconcurrency:\n  group: ci-x\njobs:\n  checks:\n    runs-on: ubuntu-24.04\n',
+    [`scripts/lib/${app === 'mobile' ? 'identity' : 'inputs'}.mjs`]: LIB[app],
+  };
+  if (app === 'web') {
+    files['site.identity.json'] = JSON.stringify({ siteUrl: 'https://example.com' });
+    files['scripts/lib/prompt.mjs'] =
+      'export class PromptCancelled extends Error {}\nexport function createPrompter() { throw new Error("no prompts in tests"); }\n';
+  }
+  if (app === 'api') {
+    files['scripts/setup-env.mjs'] =
+      'export const LOCAL_API_PORT = 4000;\nexport async function freePort(p) { return p; }\n';
+  }
+  for (const [file, content] of Object.entries(files)) {
+    writeFileSync(path.join(directory, file), content);
+  }
+  git(directory, 'init', '-q', '-b', 'main');
+  git(directory, 'add', '-A');
+  git(directory, 'commit', '-q', '-m', 'fixture');
+  return git(directory, 'rev-parse', 'HEAD');
+}
+
+let scratch;
+let starters;
+let commits;
+
+function freshTemplate() {
+  const directory = mkdtempSync(path.join(scratch, 'stack-'));
+  cpSync(template, directory, {
+    recursive: true,
+    filter: (source) => path.basename(source) !== '.git' && !source.endsWith(`${path.sep}apps`),
+  });
+  const stack = JSON.parse(readFileSync(path.join(directory, 'stack.json'), 'utf8'));
+  for (const app of ['api', 'web', 'mobile']) {
+    stack.apps[app].starter = `${app}-fixture`;
+    stack.apps[app].commit = commits[app];
+  }
+  writeFileSync(path.join(directory, 'stack.json'), `${JSON.stringify(stack, null, 2)}\n`);
+  git(directory, 'init', '-q', '-b', 'main');
+  git(directory, 'add', '-A');
+  git(directory, 'commit', '-q', '-m', 'template');
+  return directory;
+}
+
+function init(directory, config, args = ['--yes'], env = {}) {
+  const file = path.join(scratch, `config-${Date.now()}.json`);
+  writeFileSync(file, JSON.stringify(config));
+  return spawnSync(process.execPath, ['scripts/init-project.mjs', '--config', file, ...args], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, TAMSON_STARTERS_SOURCE: starters, ...env },
+  });
+}
+
+const config = {
+  displayName: 'Acme Field',
+  description: 'Field work for Acme.',
+  copyrightHolder: 'Acme Ltd',
+  domain: 'acme.com',
+  modules: ['auth', 'redis'],
+};
+
+before(() => {
+  scratch = mkdtempSync(path.join(tmpdir(), 'fullstack-init-test-'));
+  starters = path.join(scratch, 'starters');
+  commits = {
+    api: fixtureStarter(path.join(starters, 'api-fixture'), 'api', {
+      users: {},
+      auth: { dependsOn: ['users'] },
+      rbac: { dependsOn: ['auth'] },
+      redis: {},
+      queue: { dependsOn: ['redis'] },
+      telemetry: {},
+    }),
+    web: fixtureStarter(path.join(starters, 'web-fixture'), 'web', {
+      auth: {},
+      query: {},
+      state: {},
+      uploads: {},
+      telemetry: {},
+    }),
+    mobile: fixtureStarter(path.join(starters, 'mobile-fixture'), 'mobile', { auth: {} }),
+  };
+});
+
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+describe('init', () => {
+  it('initializes every app with its share of the inputs and composes the root', () => {
+    const directory = freshTemplate();
+    const result = init(directory, config);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const received = (app) =>
+      JSON.parse(readFileSync(path.join(directory, 'apps', app, 'received.json'), 'utf8'));
+    assert.deepEqual(received('api').modules, ['users', 'auth', 'redis']);
+    assert.equal(received('api').packageName, 'acme-field-api');
+    assert.deepEqual(received('web').modules, ['auth']);
+    // The API chose port 4005, so both clients sign in there.
+    assert.equal(received('web').localApiUrl, 'http://127.0.0.1:4005');
+    assert.equal(received('mobile').localApiUrl, 'http://localhost:4005');
+    assert.equal(received('mobile').iosBundleIdentifier, 'com.acme.acmefield');
+
+    for (const app of ['api', 'web', 'mobile']) {
+      for (const gone of ['.git', '.github', 'renovate.json']) {
+        assert.equal(existsSync(path.join(directory, 'apps', app, gone)), false, `${app}/${gone}`);
+      }
+    }
+    const workflow = readFileSync(path.join(directory, '.github/workflows/api-ci.yml'), 'utf8');
+    assert.match(workflow, /working-directory: apps\/api/);
+    const renovate = JSON.parse(readFileSync(path.join(directory, 'renovate.json'), 'utf8'));
+    assert.ok(renovate.packageRules.some((rule) => rule.matchFileNames?.[0] === 'apps/web/**'));
+
+    const pkg = JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    assert.equal(pkg.name, 'acme-field');
+    assert.equal(pkg.scripts.init, undefined);
+    assert.ok(pkg.scripts['test:integration']);
+    assert.match(
+      readFileSync(path.join(directory, 'README.md'), 'utf8'),
+      /^# Acme Field\n\nField work/,
+    );
+    assert.match(
+      readFileSync(path.join(directory, 'LICENSE'), 'utf8'),
+      /Copyright \(c\) \d{4} Acme Ltd/,
+    );
+    for (const removed of [
+      'scripts/init-project.mjs',
+      'scripts/lib',
+      'stack.json',
+      'starter.modules.json',
+    ]) {
+      assert.equal(existsSync(path.join(directory, removed)), false, removed);
+    }
+    const marker = JSON.parse(readFileSync(path.join(directory, '.starter-kit.json'), 'utf8'));
+    assert.equal(marker.profile, 'custom');
+    assert.equal(marker.apps.web.commit, commits.web);
+    assert.match(result.stdout, /api {4}Step 1\/8: Validate inputs/);
+  });
+
+  it('removes apps/ and leaves the root unchanged when an app fails', () => {
+    const directory = freshTemplate();
+    const result = init(directory, config, ['--yes'], { FIXTURE_FAIL: 'web' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Step 4\/6 failed: web: its initializer failed/);
+    assert.match(result.stderr, /fixture failure in web/);
+    assert.equal(existsSync(path.join(directory, 'apps')), false);
+    assert.equal(git(directory, 'status', '--porcelain'), '');
+  });
+
+  it('validates without changing anything in a dry run, and rejects invalid inputs first', () => {
+    const directory = freshTemplate();
+    const dry = init(directory, config, ['--dry-run']);
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.match(dry.stdout, /Dry run passed/);
+    assert.equal(git(directory, 'status', '--porcelain'), '');
+
+    const invalid = init(directory, { ...config, copyrightHolder: '', modules: ['queue'] });
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /Background jobs needs Redis cache/);
+    assert.match(invalid.stderr, /copyrightHolder is required \(api, web, mobile\)/);
+    assert.equal(git(directory, 'status', '--porcelain'), '');
+  });
+
+  it('refuses a dirty working tree before fetching anything', () => {
+    const directory = freshTemplate();
+    writeFileSync(path.join(directory, 'notes.txt'), 'mine');
+    const result = init(directory, config);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /working tree must be clean[\s\S]*notes\.txt/);
+    assert.equal(existsSync(path.join(directory, 'apps')), false);
+  });
+});
+
+describe('helpers', () => {
+  it('parses arguments and env values', () => {
+    assert.deepEqual(parseArgs(['--config', 'x.json', '--yes', '--dry-run']), {
+      config: 'x.json',
+      yes: true,
+      dryRun: true,
+      help: false,
+    });
+    assert.throws(() => parseArgs(['--force']), /Unknown argument/);
+    assert.equal(readEnvValue('A=1\nPORT=4001\n', 'PORT'), '4001');
+  });
+});

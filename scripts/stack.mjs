@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+// Runs the stack from the repository root. Each app keeps its own scripts; this file only
+// coordinates them: the API's port, the clients' API addresses, Docker services and processes.
+//
+//   npm run setup            install missing dependencies, create local env files, coordinate
+//   npm run dev              PostgreSQL (and Redis) in Docker, migrations, API and web together
+//   npm run services:stop    stop the Docker services
+//   npm run check:contract   the clients vendor the API's auth contract unchanged
+//   npm run validate         root checks, then every app's npm run validate
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { styleText } from 'node:util';
+
+export const APPS = ['api', 'web', 'mobile'];
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const WEB_PORT = 3000;
+/** The clients' built-in auth stubs: an address the developer chose on purpose. */
+const STUB_PORT = '4010';
+
+/** Each client's local env file and the key that holds the API address it signs in with. */
+export const CLIENTS = {
+  web: { file: '.env.local', key: 'AUTH_API_URL', url: (port) => `http://127.0.0.1:${port}` },
+  mobile: { file: '.env', key: 'EXPO_PUBLIC_API_URL', url: (port) => `http://localhost:${port}` },
+};
+
+export const CONTRACTS = {
+  api: 'apps/api/contracts/reference-auth-api.json',
+  web: 'apps/web/contracts/openapi.json',
+  mobile: 'apps/mobile/contracts/openapi.json',
+};
+
+const ok = (text) => console.log(`${styleText('green', '✔', { stream: process.stdout })} ${text}`);
+const fail = (text) =>
+  console.error(`${styleText('red', '✖', { stream: process.stderr })} ${text}`);
+
+export function readEnvValue(text, key) {
+  const match = new RegExp(`^${key}=(.*)$`, 'm').exec(text);
+  return match ? match[1].trim().replace(/^(['"])(.*)\1$/, '$2') : undefined;
+}
+
+export function setEnvValue(text, key, value) {
+  return text.replace(new RegExp(`^${key}=.*$`, 'm'), () => `${key}=${value}`);
+}
+
+/**
+ * Whether a client's API address should follow the API's port: local addresses do, except the
+ * auth stub and addresses that already match.
+ */
+export function needsAlignment(current, wanted) {
+  if (current === undefined || current === wanted) return false;
+  const url = URL.parse(current);
+  if (!url || !['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname)) return false;
+  return url.port !== STUB_PORT;
+}
+
+/** The Docker services `npm run dev` starts: PostgreSQL, and Redis when the API uses it. */
+export function composeServices(composeText, envText) {
+  const services = ['postgres'];
+  const redisEnabled = /^COMPOSE_PROFILES=.*\bredis\b/m.test(envText ?? '');
+  if (/^ {2}redis:$/m.test(composeText) && redisEnabled) services.push('redis');
+  return services;
+}
+
+/** Problems when the clients' copies of the auth contract differ from the API's. */
+export function contractProblems(contents) {
+  const present = Object.entries(contents).filter(([, text]) => text !== undefined);
+  if (present.length === 0) return { problems: [], digest: undefined };
+  if (present.length !== Object.keys(contents).length) {
+    const missing = Object.keys(contents).filter((app) => contents[app] === undefined);
+    return {
+      problems: [
+        `The auth contract is missing in ${missing.join(' and ')}; sign-in must be in every app`,
+      ],
+      digest: undefined,
+    };
+  }
+  const digests = Object.fromEntries(
+    present.map(([app, text]) => [app, createHash('sha256').update(text).digest('hex')]),
+  );
+  const problems = Object.entries(digests)
+    .filter(([app, digest]) => app !== 'api' && digest !== digests.api)
+    .map(
+      ([app]) =>
+        `${CONTRACTS[app]} differs from ${CONTRACTS.api}. The contract changes only together: ` +
+        'update the API, copy its contract to both clients, adapt them, then run npm run validate',
+    );
+  return { problems, digest: digests.api };
+}
+
+// --- Commands ----------------------------------------------------------------------------------
+
+function appDir(root, app) {
+  return path.join(root, 'apps', app);
+}
+
+function requireApps(root) {
+  const missing = APPS.filter((app) => !existsSync(path.join(appDir(root, app), 'package.json')));
+  if (missing.length === 0) return true;
+  fail(`apps/${missing.join(', apps/')} not found. In the template, run "npm run init" first.`);
+  return false;
+}
+
+function runIn(cwd, command, args, options = {}) {
+  return spawnSync(command, args, { cwd, stdio: 'inherit', ...options }).status ?? 1;
+}
+
+async function apiSetupModule(root) {
+  return import(pathToFileURL(path.join(appDir(root, 'api'), 'scripts/setup-env.mjs')).href);
+}
+
+function readText(file) {
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+}
+
+export async function setup(root) {
+  if (!requireApps(root)) return 1;
+  for (const app of APPS) {
+    if (existsSync(path.join(appDir(root, app), 'node_modules'))) continue;
+    console.log(`\nInstalling apps/${app} dependencies (npm ci)…`);
+    if (runIn(appDir(root, app), npm, ['ci', '--no-audit', '--no-fund']) !== 0) {
+      fail(`npm ci failed in apps/${app}; its output above names the cause.`);
+      return 1;
+    }
+  }
+  console.log('\nAPI (apps/api)');
+  const apiStatus = runIn(appDir(root, 'api'), process.execPath, ['scripts/setup-env.mjs']);
+  const apiEnv = readText(path.join(appDir(root, 'api'), '.env'));
+  const apiPort = apiEnv === undefined ? undefined : readEnvValue(apiEnv, 'PORT');
+  let status = apiStatus;
+  for (const [app, client] of Object.entries(CLIENTS)) {
+    console.log(`\n${app === 'web' ? 'Web app (apps/web)' : 'Mobile app (apps/mobile)'}`);
+    const dir = appDir(root, app);
+    const usesApi = readText(path.join(dir, '.env.example'))?.includes(`${client.key}=`) ?? false;
+    const wanted = apiPort && usesApi ? client.url(apiPort) : undefined;
+    const envFile = path.join(dir, client.file);
+    const args = ['scripts/setup-env.mjs'];
+    if (wanted && !existsSync(envFile)) args.push('--api-url', wanted);
+    if (wanted && existsSync(envFile)) {
+      const text = readFileSync(envFile, 'utf8');
+      const current = readEnvValue(text, client.key);
+      if (needsAlignment(current, wanted)) {
+        writeFileSync(envFile, setEnvValue(text, client.key, wanted));
+        ok(`${client.key} in apps/${app}/${client.file} now points to the API: ${wanted}.`);
+      }
+    }
+    // The mobile check reports iOS and Android readiness; only the platform you build needs it.
+    if (runIn(dir, process.execPath, args) !== 0 && app === 'web') status = 1;
+  }
+  console.log('');
+  if (status !== 0) {
+    fail('Setup found problems; each line marked ✖ above names the fix.');
+    return 1;
+  }
+  ok(`Ready. API port ${apiPort ?? 'unknown'}; run "npm run dev".`);
+  return 0;
+}
+
+function prefixed(name, color, child) {
+  const label = styleText(color, name.padEnd(4), { stream: process.stdout });
+  for (const stream of [child.stdout, child.stderr]) {
+    let pending = '';
+    stream.on('data', (chunk) => {
+      pending += chunk.toString();
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) process.stdout.write(`${label} │ ${line}\n`);
+    });
+  }
+}
+
+export async function dev(root) {
+  if ((await setup(root)) !== 0) return 1;
+  const api = appDir(root, 'api');
+  if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
+    fail(
+      'Docker is not running. The API needs PostgreSQL in Docker: start Docker Desktop (or ' +
+        'another Docker engine), then run "npm run dev" again.',
+    );
+    return 1;
+  }
+  const services = composeServices(
+    readFileSync(path.join(api, 'compose.yaml'), 'utf8'),
+    readText(path.join(api, '.env')),
+  );
+  console.log(`\nStarting ${services.join(' and ')} in Docker…`);
+  if (runIn(api, 'docker', ['compose', 'up', '--detach', '--wait', ...services]) !== 0) {
+    fail('Docker Compose could not start the services; its output above names the cause.');
+    return 1;
+  }
+  console.log('\nApplying database migrations…');
+  if (runIn(api, npm, ['run', '--silent', 'db:migrate']) !== 0) {
+    fail('Migrations failed; the output above names the cause.');
+    return 1;
+  }
+
+  const { isPortFree, freePort } = await apiSetupModule(root);
+  const webEnv = { ...process.env };
+  let webPort = Number(process.env.PORT ?? WEB_PORT);
+  if (!(await isPortFree(webPort))) {
+    webPort = await freePort(webPort + 1);
+    console.log(`Port ${WEB_PORT} is in use: the web app uses ${webPort} for this run.`);
+  }
+  webEnv.PORT = String(webPort);
+  webEnv.SITE_URL ??= `http://localhost:${webPort}`;
+  const apiPort = readEnvValue(readFileSync(path.join(api, '.env'), 'utf8'), 'PORT');
+  console.log(
+    `\nAPI http://127.0.0.1:${apiPort}/docs · web http://localhost:${webPort}` +
+      ' · mobile: "npm run ios" or "npm run android" in a second terminal · Ctrl+C stops both',
+  );
+  const children = [
+    [
+      'api',
+      'cyan',
+      spawn(npm, ['run', 'start:dev'], { cwd: api, stdio: ['ignore', 'pipe', 'pipe'] }),
+    ],
+    [
+      'web',
+      'magenta',
+      spawn(npm, ['run', 'dev'], {
+        cwd: appDir(root, 'web'),
+        env: webEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    ],
+  ];
+  let stopping = false;
+  const stop = () => {
+    stopping = true;
+    for (const [, , child] of children) if (child.exitCode === null) child.kill('SIGTERM');
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  const results = await Promise.all(
+    children.map(
+      ([name, color, child]) =>
+        new Promise((resolve) => {
+          prefixed(name, color, child);
+          child.on('close', (code, signal) => {
+            if (!stopping) {
+              fail(
+                `${name} stopped (${signal ?? `exit code ${code}`}); stopping the other process.`,
+              );
+              stop();
+            }
+            resolve(stopping && signal ? 0 : (code ?? 0));
+          });
+        }),
+    ),
+  );
+  console.log('\nStopped. PostgreSQL keeps running in Docker; "npm run services:stop" stops it.');
+  return results.some((code) => code !== 0) ? 1 : 0;
+}
+
+export function stopServices(root) {
+  if (!requireApps(root)) return 1;
+  return runIn(appDir(root, 'api'), 'docker', ['compose', 'stop']);
+}
+
+export function checkContract(root) {
+  const contents = Object.fromEntries(
+    Object.entries(CONTRACTS).map(([app, file]) => [app, readText(path.join(root, file))]),
+  );
+  const { problems, digest } = contractProblems(contents);
+  if (problems.length > 0) {
+    for (const problem of problems) fail(problem);
+    return 1;
+  }
+  if (digest === undefined) ok('No shared auth contract: sign-in is not part of this project.');
+  else
+    ok(
+      `The web and mobile apps vendor the API's auth contract unchanged (sha256 ${digest.slice(0, 12)}…).`,
+    );
+  return 0;
+}
+
+export function validate(root) {
+  const results = [];
+  const time = (name, action) => {
+    const started = Date.now();
+    const status = action();
+    results.push([name, status, Math.round((Date.now() - started) / 1000)]);
+  };
+  console.log('\nRoot: formatting, script tests and the shared contract');
+  time('root', () => runIn(root, npm, ['run', '--silent', 'validate:root']));
+  for (const app of APPS) {
+    if (!existsSync(path.join(appDir(root, app), 'package.json'))) continue;
+    console.log(`\napps/${app}: npm run validate`);
+    time(app, () => runIn(appDir(root, app), npm, ['run', '--silent', 'validate']));
+  }
+  console.log('\nResults');
+  for (const [name, status, seconds] of results) {
+    console.log(`  ${status === 0 ? 'PASS' : 'FAIL'}  ${name.padEnd(6)} ${seconds} s`);
+  }
+  return results.every(([, status]) => status === 0) ? 0 : 1;
+}
+
+const COMMANDS = { setup, dev, stop: stopServices, 'check-contract': checkContract, validate };
+
+async function main() {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const command = COMMANDS[process.argv[2]];
+  if (!command) {
+    fail(`Usage: node scripts/stack.mjs <${Object.keys(COMMANDS).join('|')}>`);
+    return 1;
+  }
+  return command(root);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main();

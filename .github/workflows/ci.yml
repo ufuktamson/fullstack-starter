@@ -1,0 +1,111 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Root checks. Each app's own workflows (api-*.yml, web-*.yml, mobile*.yml) run its gates.
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+          GITLEAKS_ENABLE_SUMMARY: 'false'
+      # The action scans an event-specific range and exposes the pinned binary on PATH.
+      - name: Scan full Git history
+        run: |
+          gitleaks git --redact --log-opts=--all .
+          # The action leaves a report in the checkout even with uploads disabled.
+          rm -f results.sarif
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Formatting, script tests and the shared auth contract
+        run: npm run validate:root
+      - run: npm audit signatures
+
+  # @setup:start
+  # Composes the pinned starters in two profiles and runs every gate of the result. While the
+  # starter repositories are private, the STARTERS_READ_TOKEN secret must hold a fine-grained
+  # token with read-only Contents access to them; it is used only by checkout.
+  compose:
+    name: compose (${{ matrix.profile }})
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [recommended, minimal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: stack
+      - id: pins
+        name: Pinned starter commits
+        working-directory: stack
+        run: node -e 'for (const [app, entry] of Object.entries(require("./stack.json").apps)) console.log(app + "=" + entry.commit)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ufuktamson/nestjs-starter
+          ref: ${{ steps.pins.outputs.api }}
+          path: starters/nestjs-starter
+          token: ${{ secrets.STARTERS_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ufuktamson/nextjs-starter
+          ref: ${{ steps.pins.outputs.web }}
+          path: starters/nextjs-starter
+          token: ${{ secrets.STARTERS_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ufuktamson/react-native-starter
+          ref: ${{ steps.pins.outputs.mobile }}
+          path: starters/react-native-starter
+          token: ${{ secrets.STARTERS_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: stack/.nvmrc
+          cache: npm
+          cache-dependency-path: stack/package-lock.json
+      - name: Every stack module selection against the pinned starters
+        working-directory: stack
+        env:
+          TAMSON_STARTERS_SOURCE: ${{ github.workspace }}/starters
+        run: npm run check:modules
+      - name: Initialize the ${{ matrix.profile }} profile
+        working-directory: stack
+        env:
+          TAMSON_STARTERS_SOURCE: ${{ github.workspace }}/starters
+        run: node scripts/init-project.mjs --config .github/ci/init-${{ matrix.profile }}.json --yes
+      - name: Every gate of the composed stack
+        working-directory: stack
+        run: npm run validate
+  # @setup:end

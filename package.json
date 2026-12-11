@@ -1,0 +1,28 @@
+{
+  "name": "fullstack-starter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tamson full-stack starter: a NestJS API, a Next.js web app and a React Native mobile app that share one sign-in contract.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26.15.0 <27"
+  },
+  "scripts": {
+    "init": "node scripts/init-project.mjs",
+    "check:modules": "node scripts/check-module-matrix.mjs",
+    "setup": "node scripts/stack.mjs setup",
+    "dev": "node scripts/stack.mjs dev",
+    "services:stop": "node scripts/stack.mjs stop",
+    "ios": "npm --prefix apps/mobile run ios",
+    "android": "npm --prefix apps/mobile run android",
+    "check:contract": "node scripts/stack.mjs check-contract",
+    "test:integration": "node scripts/integration.mjs",
+    "validate": "node scripts/stack.mjs validate",
+    "validate:root": "prettier --check . && node --test \"scripts/**/*.test.mjs\" && node scripts/stack.mjs check-contract",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2"
+  }
+}
