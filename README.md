@@ -14,10 +14,8 @@ own: no submodules, no upstream link and no shared packages.
 
 ### Create a project
 
-Use [create-tamson-app](https://github.com/ufuktamson/create-tamson-app). It fetches the pinned
-commits from the public starter repositories, so no account or token is needed. Until the
-package is published on npm, run it from a clone of `create-tamson-app` with
-`npm ci && npm run build && node dist/cli.js my-stack --starter fullstack`. With npm:
+Use [create-tamson-app](https://www.npmjs.com/package/create-tamson-app) from npm. It fetches the pinned commits from the public starter
+repositories, so no account or token is needed:
 
 ```sh
 npm create tamson-app -- my-stack --starter fullstack      # asks the questions

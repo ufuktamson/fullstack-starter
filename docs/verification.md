@@ -19,8 +19,12 @@ Android E2E workflow and documentation.
 - With `TAMSON_STARTERS_SOURCE` set, `npm run check:modules` still maps all 144 selections
   (distinct: api 18, web 32, mobile 2). `npm run validate` passed for the template root (34 Node
   tests).
-- The generation of the recommended, full and minimal profiles from the new pins is the hosted
-  `compose` jobs of this commit's push run.
+- The push run [48956244272](https://github.com/ufuktamson/fullstack-starter/actions/runs/48956244272)
+  of `79b02af` passed: checks, and composition of the recommended, full and minimal profiles from
+  the new pins, each with every gate of the composed stack.
+- **Release v0.1.0:** `v0.1.0` is tagged on `79b02af`. A credential-free dry run of the minimal
+  config through `create-tamson-app` 0.1.0, without `--ref`, resolved this tag and fetched the
+  three pins from public GitHub.
 
 ## Dependency security update (2026-12-11)
 
