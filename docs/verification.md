@@ -131,3 +131,16 @@ the API and web files hold secrets and have mode 600.
   API in Jest.
 - Hosted CI: no workflow was run on GitHub.
 - Generation from the default GitHub URLs. The Next.js pin still needs to be made reachable.
+
+## Hosted CI and default sources (2026-12-12)
+
+- The repository and the three app starters are public. At `f4788f3`, the push run
+  [48885276059](https://github.com/ufuktamson/fullstack-starter/actions/runs/48885276059) passed: root checks with Gitleaks,
+  and composition of the recommended, full and minimal profiles from the pins in `stack.json`
+  (NestJS `2c28ff4`, Next.js `5cf49b0`, React Native `37b6764`), each with every gate of the
+  composed stack.
+- A dry run of the minimal config through the packed `create-tamson-app` 0.1.0, from the
+  default GitHub URLs with `--ref main` and no Git credentials, fetched the three pinned commits
+  and accepted the inputs. This closes the default-source item above.
+- Still not verified: Android emulator builds of the composed mobile app, and mobile sign-in
+  through the app UI in an automated run.

@@ -14,19 +14,10 @@ own: no submodules, no upstream link and no shared packages.
 
 ### Create a project
 
-For the private preview, run this from the directory containing the local checkouts of
-`create-tamson-app`, `fullstack-starter` and the three app starters. The app checkouts must
-contain the commits listed in `fullstack-starter/stack.json`.
-
-```sh
-npm --prefix create-tamson-app ci
-npm --prefix create-tamson-app run build
-TAMSON_STARTERS_SOURCE="$PWD" node create-tamson-app/dist/cli.js my-stack \
-  --starter fullstack --source "$PWD/fullstack-starter" --ref main
-```
-
-After the public npm and starter releases, use
-[create-tamson-app](https://github.com/ufuktamson/create-tamson-app) from npm:
+Use [create-tamson-app](https://github.com/ufuktamson/create-tamson-app). It fetches the pinned
+commits from the public starter repositories, so no account or token is needed. Until the
+package is published on npm, run it from a clone of `create-tamson-app` with
+`npm ci && npm run build && node dist/cli.js my-stack --starter fullstack`. With npm:
 
 ```sh
 npm create tamson-app -- my-stack --starter fullstack      # asks the questions
@@ -39,8 +30,11 @@ Or by hand, from a copy of this repository:
 
 ```sh
 nvm install && nvm use     # Node.js 26.15 or later 26.x
-TAMSON_STARTERS_SOURCE=/path/to/checkouts npm run init
+npm run init               # fetches the pinned commits from GitHub
 ```
+
+To read the pinned commits from local clones instead, set `TAMSON_STARTERS_SOURCE` to the folder
+that contains them.
 
 Generation takes a few minutes. Each app installs its dependencies and passes its own gates in
 staging. A failed run discards the staged project. Inputs, profiles and advanced settings:
