@@ -2,6 +2,26 @@
 
 Real results of the full-stack starter's checks. Template only; removed by `npm run init`.
 
+## React Native splash fix (2026-12-12)
+
+The React Native pin moved from `37b6764` to `6a04ea3`. In hosted CI of create-tamson-app, `expo
+prebuild` of a generated React Native project failed intermittently
+(`Could not find MIME for Buffer <null>`): the light and dark splash images were the same file, and
+`expo-splash-screen` generated both concurrently through one image cache. `20d1403` removes the
+duplicate dark image (dark mode keeps its background colour); the composed mobile app runs the same
+initializer and prebuild, so it had the same exposure. The other changes up to `6a04ea3` are the
+Android E2E workflow and documentation.
+
+- Between the two React Native commits, `starter.modules.json`, `scripts/`, `.github/ci`,
+  `package.json` and `package-lock.json` are byte-identical. The changes are `app.config.ts`
+  (`dark.image` removed), the matching native files (night splash drawables and iOS dark image
+  variants removed), `.github/workflows/mobile.yml`, `e2e/` CI helpers and documentation.
+- With `TAMSON_STARTERS_SOURCE` set, `npm run check:modules` still maps all 144 selections
+  (distinct: api 18, web 32, mobile 2). `npm run validate` passed for the template root (34 Node
+  tests).
+- The generation of the recommended, full and minimal profiles from the new pins is the hosted
+  `compose` jobs of this commit's push run.
+
 ## Dependency security update (2026-12-11)
 
 The NestJS pin moved from `d27c922` to `2c28ff4`. That commit overrides `gaxios` to 7.1.4 for

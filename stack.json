@@ -14,7 +14,7 @@
     "mobile": {
       "starter": "react-native-starter",
       "repository": "https://github.com/ufuktamson/react-native-starter.git",
-      "commit": "37b6764636d114ca6a400a6db6f25636c342b6da"
+      "commit": "6a04ea39d108cb9d5e839234c206923845b67c00"
     }
   }
 }
