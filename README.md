@@ -2,8 +2,8 @@
 
 <!-- @setup:start -->
 
-A NestJS API, a Next.js web app and a React Native mobile app in one repository. They share one
-sign-in contract, and their ports, secrets and API addresses are set up for you. Part of the
+A NestJS API, a Next.js web app and a React Native mobile app in one repository. Setup configures local
+ports and secrets. With sign-in selected, the apps share one auth contract. Part of the
 [Tamson Starter Kits](https://ufuktamson.github.io/tamson-starter-kits/); MIT licensed. The [Full-Stack Starter guide](https://ufuktamson.github.io/tamson-starter-kits/docs/fullstack.html)
 explains how the apps fit together.
 
@@ -73,8 +73,13 @@ npm run android          # or the Android emulator
 ```
 
 `npm run setup` installs missing app dependencies. It creates each app's local env file (never
-committed) with generated secrets and free ports, and points the web and mobile apps at the API.
+committed) with the settings its selected modules need.
+
+<!-- @module auth:start -->
+
 Setup records the generated API URL alongside each client setting. Only matching, tracked values follow port changes, including port 4010. Legacy files and edited URLs stay under your control.
+
+<!-- @module auth:end -->
 
 Run `(cd apps/api && node scripts/demo-admin.mjs)` while the stack runs to try a temporary admin account. <!-- @module rbac -->
 
@@ -89,13 +94,9 @@ Run `(cd apps/api && node scripts/demo-admin.mjs)` while the stack runs to try a
 On a physical phone, use your computer's network address instead. The mobile app's README
 explains it.
 
-<!-- @module auth:start -->
-
 With a custom database, manage services and migrations yourself and run `npm --prefix apps/api run start:dev` and `npm --prefix apps/web run dev` separately.
 
 Start Docker with Compose v2 before `npm run dev`. Open the printed Swagger URL to try notes.
-
-Register on the web, then use that account on mobile. <!-- @module auth -->
 
 The API, web and mobile projects have their own docs and run independently after setup.
 The web and mobile READMEs explain how to replace the demo screens and add languages.
@@ -103,7 +104,11 @@ Before deployment set the web HTTPS origin and replace the development mobile id
 with identifiers you control. See the web app's deployment and mobile app's signing guides.
 Use `npm run dev -- --verbose` for full startup diagnostics.
 
+<!-- @module auth:start -->
+
 ## Sign-in across the stack
+
+Register on the web, then use that account on mobile.
 
 The API owns the accounts. The web app keeps the session in an encrypted cookie, and the mobile
 app keeps the refresh token in the device's secure storage. Both implement the shared reference
@@ -129,7 +134,7 @@ then run `npm run validate`.
 | `npm run dev`             | Docker services, migrations, the API and the web app with prefixed output |
 | `npm run services:stop`   | Stops the API's Docker services (data is kept)                            |
 | `npm run ios` / `android` | Builds and runs the mobile app (`apps/mobile`)                            |
-| `npm run check:contract`  | The clients' auth contract matches the API's                              |
+| `npm run check:contract`  | Checks the shared auth contract when sign-in is selected                  |
 | `npm run validate`        | Root checks, then every app's `npm run validate`                          |
 
 Inside an app folder, that app's own commands work as described in its README.
@@ -140,17 +145,24 @@ Inside an app folder, that app's own commands work as described in its README.
   this folder, then run the command again.
 - **"Docker is not running":** start Docker Desktop or another Docker engine. `npm run dev`
   starts PostgreSQL itself.
-- **A port is in use:** setup and `npm run dev` pick the next free port and say which one. To
+- **A port is in use:** initial setup chooses free API and database ports. The web app can switch ports on startup. Free an occupied configured API or database port before retrying. To
   find the other process: `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
-- **The API moved to another port:** run `npm run setup` again; it points both clients at it.
+
+<!-- @module auth:start -->
+
+- **The API moved to another port:** run `npm run setup` again. Only unmodified, tracked client URLs follow the new port.
   Then restart `npm run dev` and Metro.
 - **The Android emulator cannot reach the API:** keep `localhost` in `apps/mobile/.env`; the app
   uses `10.0.2.2` on the emulator. Check `npm run dev` shows the API running.
+
+<!-- @module auth:end -->
+
 - **iOS build fails before compiling:** `npm run ios` checks Xcode and CocoaPods and names the
   fix. It runs `pod install` itself.
 - **Start over locally:** `npm run services:stop`, then delete an app's env file and run
-  `npm run setup`. That generates new secrets, and the API database keeps its old password, so
-  also run `docker compose down --volumes` in `apps/api`. This deletes the local data.
+  `npm run setup`. Resetting a client leaves database credentials intact. If you regenerate the API
+  database password, restore the previous password to reconnect to existing data. Only run
+  `docker compose down --volumes` in `apps/api` if you intend to delete local data.
 
 ## Continuous integration
 
