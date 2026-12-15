@@ -57,7 +57,7 @@ import {
   run,
   starterSource,
 } from './lib/starters.mjs';
-import { readEnvValue } from './stack.mjs';
+import { CLIENTS, trackClient, readEnvValue } from './stack.mjs';
 
 const MARKER = '.starter-kit.json';
 const TOTAL = 6;
@@ -606,12 +606,17 @@ export function nextSteps(kept) {
     '  nvm use            # Node.js from .nvmrc (or fnm use / volta)',
     '  Start Docker with Compose v2.',
     '  npm run dev        # starts services and prints the selected web and API URLs',
-    '  Open the printed Swagger URL and try GET /health/ready and POST /v1/notes.',
+    '  Open the printed Swagger URL and try GET /health/ready.',
     ...(kept.includes('auth')
-      ? ['  Register on the web app and sign in on mobile with the same account.']
+      ? [
+          '  Register on the web app and sign in on mobile with the same account. In Swagger use POST /v1/auth/sessions and Authorize with the access token.',
+        ]
       : []),
+    '  Try POST /v1/notes in Swagger.',
     ...(kept.includes('rbac')
-      ? ['  Try /v1/admin/users with a regular account to see access denied.']
+      ? [
+          '  In another terminal run (cd apps/api && node scripts/demo-admin.mjs) to try GET /v1/admin/users as a temporary admin.',
+        ]
       : []),
     ...(kept.includes('query') ? ['  Check service status on Home.'] : []),
     ...(kept.includes('state') ? ['  Dismiss tips on Home and reload.'] : []),
@@ -797,6 +802,13 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
           : NaN;
         if (Number.isInteger(port) && port > 0) apiPort = port;
         configs = appConfigs(inputs, selection, libs, { apiPort });
+      } else if (configs[app].localApiUrl) {
+        const client = CLIENTS[app];
+        trackClient(
+          path.join(project, 'apps', app, client.file),
+          client.key,
+          configs[app].localApiUrl,
+        );
       }
     }
 

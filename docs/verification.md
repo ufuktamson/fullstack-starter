@@ -2,9 +2,9 @@
 
 Real results of the full-stack starter's checks. Template only; removed by `npm run init`.
 
-## Developer experience candidate (2026-12-15)
+## Initial developer experience candidate (2026-12-15)
 
-The v0.2.0 candidate pins API `9f39ed5`, web `faf776f` and mobile `2143b52` on local release branches. Verify public reachability after merge and replace any changed SHA before tagging.
+The first v0.2.0 review used API `9f39ed5`, web `faf776f` and mobile `2143b52` on local release branches. Verify public reachability after merge and replace any changed SHA before tagging.
 
 - With local starter sources, `npm run check:modules` mapped 144 selections to valid app manifests. The root `npm run validate` passed 34 tests.
 - The packed CLI generated a Recommended project from local refs. The API pin at generation was `8ca9862`. Only `docs/initialization.md` changed in the final API pin and that file is stripped during generation. A Minimal dry run passed with the final pins.

@@ -7,7 +7,7 @@ import {
   CLIENTS,
   composeServices,
   contractProblems,
-  needsAlignment,
+  alignClient,
   readEnvValue,
   selectWebEnvironment,
   setupOutput,
@@ -57,23 +57,22 @@ describe('web development environment', () => {
 });
 
 describe('client API addresses', () => {
-  it('follows the API port for local addresses only', () => {
-    const wanted = CLIENTS.web.url(4001);
-    assert.equal(wanted, 'http://127.0.0.1:4001');
-    assert.equal(CLIENTS.mobile.url(4001), 'http://localhost:4001');
-    assert.equal(needsAlignment('http://127.0.0.1:4000', wanted), true);
-    assert.equal(needsAlignment('http://localhost:4000', CLIENTS.mobile.url(4001)), true);
-    assert.equal(needsAlignment(wanted, wanted), false);
-    for (const custom of [
-      'http://localhost:8080',
-      'https://localhost:4000',
-      'http://localhost:4000/custom',
-    ]) {
-      assert.equal(needsAlignment(custom, wanted), false);
+  it('moves only recorded URLs including 4010 and respects edits and legacy files', () => {
+    for (const { url, key } of Object.values(CLIENTS)) {
+      const original = key + '=' + url(4010) + '\n';
+      const tracked = original + 'TAMSON_GENERATED_API_URL=' + url(4010) + '\n';
+      const moved = alignClient(tracked, key, url(4001));
+      assert.equal(moved, tracked.replaceAll(':4010', ':4001'));
+      assert.equal(alignClient(moved, key, url(4010)), tracked);
+      for (const text of [
+        original,
+        tracked.replace(':4010', ':4002'),
+        tracked.replace(':4010', ':8080'),
+        tracked.replace(url(4010), 'https://custom.example'),
+      ]) {
+        assert.equal(alignClient(text, key, url(4001)), text);
+      }
     }
-    assert.equal(needsAlignment('http://127.0.0.1:4010', wanted), false, 'the auth stub stays');
-    assert.equal(needsAlignment('https://api.acme.com', wanted), false, 'a remote API stays');
-    assert.equal(needsAlignment(undefined, wanted), false);
   });
 
   it('reads and replaces one env value, keeping the rest', () => {

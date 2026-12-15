@@ -13,14 +13,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { stripVTControlCharacters, styleText } from 'node:util';
+import { parseEnv, stripVTControlCharacters, styleText } from 'node:util';
 
 export const APPS = ['api', 'web', 'mobile'];
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const WEB_PORT = 3000;
-/** The clients' built-in auth stubs: an address the developer chose on purpose. */
-const STUB_PORT = '4010';
-
 /** Each client's local env file and the key that holds the API address it signs in with. */
 export const CLIENTS = {
   web: { file: '.env.local', key: 'AUTH_API_URL', url: (port) => `http://127.0.0.1:${port}` },
@@ -50,21 +47,25 @@ export function setEnvValue(text, key, value) {
   return text.replace(new RegExp(`^${key}=.*$`, 'm'), () => `${key}=${value}`);
 }
 
-/**
- * Whether a client's API address should follow the API's port: local addresses do, except the
- * auth stub and addresses that already match.
- */
-export function needsAlignment(current, wanted) {
-  if (current === undefined || current === wanted) return false;
-  const url = URL.parse(current);
-  if (!url || !['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname)) return false;
-  return (
-    url.protocol === 'http:' &&
-    url.origin === current &&
-    Number(url.port) >= 4000 &&
-    Number(url.port) < 4050 &&
-    url.port !== STUB_PORT
-  );
+// Only track URLs at creation. Legacy files without a marker belong to the user.
+const marker = 'TAMSON_GENERATED_API_URL';
+export function trackClient(file, key, wanted) {
+  const text = readText(file);
+  if (text && readEnvValue(text, key) === wanted && !readEnvValue(text, marker)) {
+    writeFileSync(file, text + '\n' + marker + '=' + wanted + '\n');
+  }
+}
+
+export function alignClient(text, key, wanted) {
+  const generated = readEnvValue(text, marker);
+  if (
+    !generated ||
+    generated === wanted ||
+    !text.split(/\r?\n/).includes(key + '=' + generated) ||
+    parseEnv(text)[key] !== generated
+  )
+    return text;
+  return setEnvValue(setEnvValue(text, key, wanted), marker, wanted);
 }
 
 /** The Docker services `npm run dev` starts: PostgreSQL, and Redis when the API uses it. */
@@ -177,12 +178,13 @@ export async function setup(root, { platformChecks = true, webEnv, startingDev =
     const wanted = apiPort && usesApi ? client.url(apiPort) : undefined;
     const envFile = path.join(dir, client.file);
     const args = ['scripts/setup-env.mjs'];
-    if (wanted && !existsSync(envFile)) args.push('--api-url', wanted);
+    const creating = wanted && !existsSync(envFile);
+    if (creating) args.push('--api-url', wanted);
     if (wanted && existsSync(envFile)) {
       const text = readFileSync(envFile, 'utf8');
-      const current = readEnvValue(text, client.key);
-      if (text.startsWith('# Created by `npm run setup`') && needsAlignment(current, wanted)) {
-        writeFileSync(envFile, setEnvValue(text, client.key, wanted));
+      const aligned = alignClient(text, client.key, wanted);
+      if (aligned !== text) {
+        writeFileSync(envFile, aligned);
         ok(`${client.key} in apps/${app}/${client.file} now points to the API: ${wanted}.`);
       }
     }
@@ -196,6 +198,7 @@ export async function setup(root, { platformChecks = true, webEnv, startingDev =
     }
     const options = app === 'web' ? { env: webEnv } : {};
     if (setupApp(dir, process.execPath, args, options) !== 0 && app === 'web') status = 1;
+    if (creating) trackClient(envFile, client.key, wanted);
   }
   if (!startingDev) console.log('');
   if (status !== 0) {
@@ -330,7 +333,7 @@ export async function dev(root) {
   }
   if (
     setupStep(api, npm, ['run', '--silent', 'db:migrate'], {
-      env: { ...apiEnv, DATABASE_URL: readEnvValue(settings, 'DATABASE_URL') },
+      env: { ...apiEnv, DATABASE_URL: parseEnv(settings).DATABASE_URL },
     }) !== 0
   ) {
     fail('Migrations failed; the output above names the cause.');

@@ -74,8 +74,9 @@ npm run android          # or the Android emulator
 
 `npm run setup` installs missing app dependencies. It creates each app's local env file (never
 committed) with generated secrets and free ports, and points the web and mobile apps at the API.
-It never overwrites an env file. It only moves a generated local API address when the API's port
-changed.
+Setup records the generated API URL alongside each client setting. Only matching, tracked values follow port changes, including port 4010. Legacy files and edited URLs stay under your control.
+
+Run `(cd apps/api && node scripts/demo-admin.mjs)` while the stack runs to try a temporary admin account. <!-- @module rbac -->
 
 | Service                | Address                                                                   |
 | ---------------------- | ------------------------------------------------------------------------- |
