@@ -604,12 +604,25 @@ export function nextSteps(kept) {
   return [
     'Next steps',
     '  nvm use            # Node.js from .nvmrc (or fnm use / volta)',
+    '  Start Docker with Compose v2.',
     '  npm run dev        # starts services and prints the selected web and API URLs',
-    '  npm run ios        # second terminal: the iOS simulator (Xcode and CocoaPods)',
-    '  npm run android    # or the Android emulator (JDK 17 and the Android SDK)',
+    '  Open the printed Swagger URL and try GET /health/ready and POST /v1/notes.',
     ...(kept.includes('auth')
-      ? ['  npm run test:integration   # web and mobile sign-in against this API (Docker)']
+      ? ['  Register on the web app and sign in on mobile with the same account.']
       : []),
+    ...(kept.includes('rbac')
+      ? ['  Try /v1/admin/users with a regular account to see access denied.']
+      : []),
+    ...(kept.includes('query') ? ['  Check service status on Home.'] : []),
+    ...(kept.includes('state') ? ['  Dismiss tips on Home and reload.'] : []),
+    ...(kept.includes('uploads') ? ['  Open /uploads to test file progress.'] : []),
+    ...(kept.includes('queue') ? ['  Try POST /v1/note-reports in Swagger.'] : []),
+    ...(kept.includes('telemetry')
+      ? ['  Trace export requires an OpenTelemetry collector and starts disabled.']
+      : []),
+    '  npm run ios        # second terminal: the iOS simulator (macOS, Xcode and CocoaPods 1.16+)',
+    '  npm run android    # or the Android emulator (JDK 17 and Android SDK 37)',
+    '  Use npm run services:stop after stopping the apps.',
     '',
   ].join('\n');
 }

@@ -58,7 +58,13 @@ export function needsAlignment(current, wanted) {
   if (current === undefined || current === wanted) return false;
   const url = URL.parse(current);
   if (!url || !['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname)) return false;
-  return url.port !== STUB_PORT;
+  return (
+    url.protocol === 'http:' &&
+    url.origin === current &&
+    Number(url.port) >= 4000 &&
+    Number(url.port) < 4050 &&
+    url.port !== STUB_PORT
+  );
 }
 
 /** The Docker services `npm run dev` starts: PostgreSQL, and Redis when the API uses it. */
@@ -175,7 +181,7 @@ export async function setup(root, { platformChecks = true, webEnv, startingDev =
     if (wanted && existsSync(envFile)) {
       const text = readFileSync(envFile, 'utf8');
       const current = readEnvValue(text, client.key);
-      if (needsAlignment(current, wanted)) {
+      if (text.startsWith('# Created by `npm run setup`') && needsAlignment(current, wanted)) {
         writeFileSync(envFile, setEnvValue(text, client.key, wanted));
         ok(`${client.key} in apps/${app}/${client.file} now points to the API: ${wanted}.`);
       }
@@ -292,10 +298,19 @@ export async function waitForReadiness(url, signal) {
 
 export async function dev(root) {
   if (!requireApps(root)) return 1;
-  const webEnv = await selectWebEnvironment(await apiSetupModule(root));
+  const apiSetup = await apiSetupModule(root);
+  const webEnv = await selectWebEnvironment(apiSetup);
   console.log('Starting the local stack. For detailed logs, use npm run dev -- --verbose.');
   if ((await setup(root, { platformChecks: false, webEnv, startingDev: true })) !== 0) return 1;
   const api = appDir(root, 'api');
+  const { PORT: _webPort, ...apiEnv } = process.env;
+  const settings = readFileSync(path.join(api, '.env'), 'utf8');
+  if (!apiSetup.localServices(settings, apiEnv)) {
+    fail(
+      'Custom database or environment detected. Review migrations, start your services, then run npm --prefix apps/api run start:dev and npm --prefix apps/web run dev separately.',
+    );
+    return 1;
+  }
   const docker = spawnSync('docker', ['info'], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (docker.status !== 0) {
     if (docker.error) fail(docker.error.message);
@@ -313,7 +328,11 @@ export async function dev(root) {
     fail('Docker Compose could not start the services; its output above names the cause.');
     return 1;
   }
-  if (setupStep(api, npm, ['run', '--silent', 'db:migrate']) !== 0) {
+  if (
+    setupStep(api, npm, ['run', '--silent', 'db:migrate'], {
+      env: { ...apiEnv, DATABASE_URL: readEnvValue(settings, 'DATABASE_URL') },
+    }) !== 0
+  ) {
     fail('Migrations failed; the output above names the cause.');
     return 1;
   }
@@ -321,7 +340,6 @@ export async function dev(root) {
   const apiPort = readEnvValue(readFileSync(path.join(api, '.env'), 'utf8'), 'PORT');
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const webUrl = `http://localhost:${webEnv.PORT}`;
-  const { PORT: _webPort, ...apiEnv } = process.env;
   const grouped = process.platform !== 'win32';
   const children = [
     [

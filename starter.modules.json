@@ -59,6 +59,7 @@
   },
   "setupOnly": {
     "paths": [
+      "CHANGELOG.md",
       "scripts/init-project.mjs",
       "scripts/init-project.test.mjs",
       "scripts/check-module-matrix.mjs",

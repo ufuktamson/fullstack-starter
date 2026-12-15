@@ -64,6 +64,13 @@ describe('client API addresses', () => {
     assert.equal(needsAlignment('http://127.0.0.1:4000', wanted), true);
     assert.equal(needsAlignment('http://localhost:4000', CLIENTS.mobile.url(4001)), true);
     assert.equal(needsAlignment(wanted, wanted), false);
+    for (const custom of [
+      'http://localhost:8080',
+      'https://localhost:4000',
+      'http://localhost:4000/custom',
+    ]) {
+      assert.equal(needsAlignment(custom, wanted), false);
+    }
     assert.equal(needsAlignment('http://127.0.0.1:4010', wanted), false, 'the auth stub stays');
     assert.equal(needsAlignment('https://api.acme.com', wanted), false, 'a remote API stays');
     assert.equal(needsAlignment(undefined, wanted), false);

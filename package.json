@@ -1,6 +1,6 @@
 {
   "name": "fullstack-starter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Tamson full-stack starter: a NestJS API, a Next.js web app and a React Native mobile app that share one sign-in contract.",
   "license": "MIT",

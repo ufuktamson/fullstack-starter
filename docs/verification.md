@@ -2,6 +2,15 @@
 
 Real results of the full-stack starter's checks. Template only; removed by `npm run init`.
 
+## Developer experience candidate (2026-12-15)
+
+The v0.2.0 candidate pins API `9f39ed5`, web `faf776f` and mobile `2143b52` on local release branches. Verify public reachability after merge and replace any changed SHA before tagging.
+
+- With local starter sources, `npm run check:modules` mapped 144 selections to valid app manifests. The root `npm run validate` passed 34 tests.
+- The packed CLI generated a Recommended project from local refs. The API pin at generation was `8ca9862`. Only `docs/initialization.md` changed in the final API pin and that file is stripped during generation. A Minimal dry run passed with the final pins.
+- Applied the final root coordinator and its test to the generated project before startup. With isolated Compose resources, `npm run dev` reached readiness. Web health and registration, API readiness, Swagger and module-specific OpenAPI paths passed. Stopped the servers and removed test services and volumes.
+- `PLAYWRIGHT_CHANNEL=chrome npm run test:integration` passed all seven live browser checks and eight mobile client checks against the Docker API, including account sharing in both directions.
+
 ## React Native splash fix (2026-12-12)
 
 The React Native pin moved from `37b6764` to `6a04ea3`. In hosted CI of create-tamson-app, `expo

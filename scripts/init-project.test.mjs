@@ -377,6 +377,11 @@ describe('init', () => {
 
 describe('helpers', () => {
   it('lets dev report the selected web port', () => {
+    assert.doesNotMatch(nextSteps([]), /Register|uploads|note-reports|tips|Tracing/);
+    assert.match(
+      nextSteps(['auth', 'uploads', 'queue']),
+      /Register[\s\S]*uploads[\s\S]*note-reports/,
+    );
     assert.match(nextSteps([]), /prints the selected web and API URLs/);
     assert.doesNotMatch(nextSteps([]), /localhost:3000/);
   });

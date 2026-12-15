@@ -67,7 +67,6 @@ Each command checks its own prerequisites first and names the fix.
 
 ```sh
 nvm install && nvm use   # Node.js from .nvmrc (or fnm use / volta)
-npm run setup            # done once already if the project was just created
 npm run dev              # PostgreSQL in Docker, migrations, then the API and the web app
 npm run ios              # in a second terminal: the iOS simulator
 npm run android          # or the Android emulator
@@ -75,7 +74,7 @@ npm run android          # or the Android emulator
 
 `npm run setup` installs missing app dependencies. It creates each app's local env file (never
 committed) with generated secrets and free ports, and points the web and mobile apps at the API.
-It never overwrites an env file. It only moves a client's local API address when the API's port
+It never overwrites an env file. It only moves a generated local API address when the API's port
 changed.
 
 | Service                | Address                                                                   |
@@ -90,6 +89,12 @@ On a physical phone, use your computer's network address instead. The mobile app
 explains it.
 
 <!-- @module auth:start -->
+
+With a custom database, manage services and migrations yourself and run `npm --prefix apps/api run start:dev` and `npm --prefix apps/web run dev` separately.
+
+Start Docker with Compose v2 before `npm run dev`. Open the printed Swagger URL to try notes.
+
+Register on the web, then use that account on mobile. <!-- @module auth -->
 
 The API, web and mobile projects have their own docs and run independently after setup.
 The web and mobile READMEs explain how to replace the demo screens and add languages.
