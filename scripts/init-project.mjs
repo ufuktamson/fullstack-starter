@@ -57,7 +57,7 @@ import {
   run,
   starterSource,
 } from './lib/starters.mjs';
-import { readEnvValue } from './stack.mjs';
+import { CLIENTS, trackClient, readEnvValue } from './stack.mjs';
 
 const MARKER = '.starter-kit.json';
 const TOTAL = 6;
@@ -604,12 +604,30 @@ export function nextSteps(kept) {
   return [
     'Next steps',
     '  nvm use            # Node.js from .nvmrc (or fnm use / volta)',
+    '  Start Docker with Compose v2.',
     '  npm run dev        # starts services and prints the selected web and API URLs',
-    '  npm run ios        # second terminal: the iOS simulator (Xcode and CocoaPods)',
-    '  npm run android    # or the Android emulator (JDK 17 and the Android SDK)',
+    '  Open the printed Swagger URL and try GET /health/ready.',
     ...(kept.includes('auth')
-      ? ['  npm run test:integration   # web and mobile sign-in against this API (Docker)']
+      ? [
+          '  Register on the web app and sign in on mobile with the same account. In Swagger use POST /v1/auth/sessions and Authorize with the access token.',
+        ]
       : []),
+    '  Try POST /v1/notes in Swagger.',
+    ...(kept.includes('rbac')
+      ? [
+          '  In another terminal run (cd apps/api && node scripts/demo-admin.mjs) to try GET /v1/admin/users as a temporary admin.',
+        ]
+      : []),
+    ...(kept.includes('query') ? ['  Check service status on Home.'] : []),
+    ...(kept.includes('state') ? ['  Dismiss tips on Home and reload.'] : []),
+    ...(kept.includes('uploads') ? ['  Open /uploads to test file progress.'] : []),
+    ...(kept.includes('queue') ? ['  Try POST /v1/note-reports in Swagger.'] : []),
+    ...(kept.includes('telemetry')
+      ? ['  Trace export requires an OpenTelemetry collector and starts disabled.']
+      : []),
+    '  npm run ios        # second terminal: the iOS simulator (macOS, Xcode and CocoaPods 1.16+)',
+    '  npm run android    # or the Android emulator (JDK 17 and Android SDK 37)',
+    '  Use npm run services:stop after stopping the apps.',
     '',
   ].join('\n');
 }
@@ -784,6 +802,13 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd() }
           : NaN;
         if (Number.isInteger(port) && port > 0) apiPort = port;
         configs = appConfigs(inputs, selection, libs, { apiPort });
+      } else if (configs[app].localApiUrl) {
+        const client = CLIENTS[app];
+        trackClient(
+          path.join(project, 'apps', app, client.file),
+          client.key,
+          configs[app].localApiUrl,
+        );
       }
     }
 
